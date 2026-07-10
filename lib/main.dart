@@ -17,6 +17,7 @@ Future<void> main() async {
   setupServiceLocator();
   getIt<NotificationsRepository>();
   unawaited(getIt<PushNotificationService>().initialize());
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const MakanakApp());
 }
