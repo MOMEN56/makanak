@@ -7,6 +7,8 @@ import 'package:makanak/core/services/service_locator.dart';
 import 'package:makanak/core/utils/app_colors.dart';
 import 'package:makanak/core/utils/app_spacing.dart';
 import 'package:makanak/core/utils/app_strings.dart';
+import 'package:makanak/features/auth/presentation/manager/auth_cubit/auth_cubit.dart';
+import 'package:makanak/features/auth/presentation/views/auth_gate_view.dart';
 import 'package:makanak/features/bottom_navigation/presentation/views/widgets/bottom_navigation_item.dart';
 import 'package:makanak/features/bottom_navigation/presentation/views/widgets/cart_navigation_tab.dart';
 import 'package:makanak/features/bottom_navigation/presentation/views/widgets/liquid_glass_bottom_navigation.dart';
@@ -40,7 +42,7 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
   int _currentIndex = 0;
   int _cartAnimationTrigger = 0;
   late final CartCubit _cartCubit;
-  late final StreamSubscription<CartState> _cartSubscription;
+  StreamSubscription<CartState>? _cartSubscription;
   int _lastCartItemCount = 0;
   bool _isRestoringCart = true;
   bool _isShowingProductsNoInternet = false;
@@ -66,9 +68,9 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
   void initState() {
     super.initState();
     _currentIndex = _validatedInitialIndex(widget.initialIndex);
-    _cartCubit = getIt<CartCubitRegistry>().forUser(
-      requireAuthenticatedUserId(),
-    );
+    final userId = context.read<AuthCubit>().authenticatedUserId;
+    if (userId == null) return;
+    _cartCubit = getIt<CartCubitRegistry>().forUser(userId);
     _cartCubit.clearProductFromOtherShop(widget.shopModel.id);
     _lastCartItemCount = _cartCubit.state.itemCount;
     _cartSubscription = _cartCubit.stream.listen(_handleCartStateChanged);
@@ -85,6 +87,7 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
 
   @override
   Widget build(BuildContext context) {
+    if (_cartSubscription == null) return const AuthGateView();
     final shouldShowBottomNavigation = switch (_currentIndex) {
       0 => !_isShowingProductsNoInternet,
       1 => true,
@@ -126,7 +129,8 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
                   ),
                   const ProfileView(
                     addAddressBottomPadding:
-                        AppSpacing.buttonBottomExtraGapWithLiquidGlassNavigation,
+                        AppSpacing
+                            .buttonBottomExtraGapWithLiquidGlassNavigation,
                   ),
                 ],
               ),
@@ -161,7 +165,9 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
     });
 
     if (index == 1) {
-      unawaited(_cartCubit.refreshCartAvailability(shopId: widget.shopModel.id));
+      unawaited(
+        _cartCubit.refreshCartAvailability(shopId: widget.shopModel.id),
+      );
     }
   }
 
@@ -213,9 +219,7 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
 
   @override
   void dispose() {
-    _cartSubscription.cancel();
+    _cartSubscription?.cancel();
     super.dispose();
   }
 }
-
-

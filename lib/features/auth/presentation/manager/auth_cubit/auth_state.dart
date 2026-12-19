@@ -40,3 +40,12 @@ class AuthUnauthenticated extends AuthState {
   @override
   List<Object?> get props => [message, isError];
 }
+
+class AuthCheckFailed extends AuthState {
+  const AuthCheckFailed(this.message);
+
+  final String message;
+
+  @override
+  List<Object?> get props => [message];
+}

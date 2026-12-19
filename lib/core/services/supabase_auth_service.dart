@@ -12,6 +12,15 @@ class SupabaseAuthService {
 
   supa.Session? get currentSession => _client.auth.currentSession;
 
+  Future<supa.Session?> refreshSession() async =>
+      (await _client.auth.refreshSession()).session;
+
+  Future<String?> fetchUserId(supa.Session session) async =>
+      (await _client.auth.getUser(session.accessToken)).user?.id;
+
+  Future<void> discardInvalidSession() =>
+      _client.auth.signOut(scope: supa.SignOutScope.local);
+
   Future<supa.AuthResponse> signInWithEmailPassword({
     required String email,
     required String password,

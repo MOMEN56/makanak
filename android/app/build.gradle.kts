@@ -14,13 +14,15 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
+val androidSdkVersion = 36
+
 fun signingProperty(name: String): String =
     keystoreProperties.getProperty(name)
         ?: error("Missing '$name' in android/key.properties.")
 
 android {
     namespace = "com.makanak.app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = androidSdkVersion
     ndkVersion = "27.0.12077973"
 
     compileOptions {
@@ -37,8 +39,8 @@ android {
         applicationId = "com.makanak.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = 23
-        targetSdk = flutter.targetSdkVersion
+        minSdk = 24
+        targetSdk = androidSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

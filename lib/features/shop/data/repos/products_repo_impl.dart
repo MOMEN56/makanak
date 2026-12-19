@@ -83,6 +83,7 @@ class ProductsRepoImpl implements ProductsRepo {
 
       return right(ProductModel.fromJson(productData));
     } on DatabaseException catch (error) {
+      if (error.code == '22P02') return right(null);
       return left(
         FailureMapper.fromDatabaseException(
           error,

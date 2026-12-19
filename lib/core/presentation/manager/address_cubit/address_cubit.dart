@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:makanak/core/domain/repos/address_repository.dart';
 import 'package:makanak/core/errors/failures.dart';
+import 'package:makanak/core/helper/print_helper.dart';
 import 'package:makanak/core/models/address_form_draft_model.dart';
 import 'package:makanak/core/models/user_address_model.dart';
 import 'package:makanak/core/presentation/manager/address_cubit/address_state.dart';
@@ -18,6 +19,11 @@ class AddressCubit extends Cubit<AddressState>
       super(const AddressInitial()) {
     _authStateSubscription = _authService.onAuthStateChange.listen(
       _handleAuthStateChange,
+      onError:
+          (Object error) => PrintHelper.warning(
+            'Auth stream error (${error.runtimeType}).',
+            tag: 'Address',
+          ),
     );
   }
 

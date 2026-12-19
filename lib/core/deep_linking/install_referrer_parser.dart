@@ -9,27 +9,13 @@ class InstallReferrerParser {
       return null;
     }
 
-    final Map<String, String> params;
     try {
-      params = Uri.splitQueryString(referrer);
-    } catch (_) {
+      final params = Uri.splitQueryString(referrer);
+      return AppDeepLink.fromIds(params['shopId'], params['productId']);
+    } on FormatException {
+      return null;
+    } on ArgumentError {
       return null;
     }
-
-    final shopId = params['shopId']?.trim() ?? '';
-    if (shopId.isEmpty) {
-      return null;
-    }
-
-    if (!params.containsKey('productId')) {
-      return AppDeepLink.shop(shopId: shopId);
-    }
-
-    final productId = params['productId']?.trim() ?? '';
-    if (productId.isEmpty) {
-      return null;
-    }
-
-    return AppDeepLink.product(shopId: shopId, productId: productId);
   }
 }

@@ -140,9 +140,17 @@ class PushNotificationService {
       await _pushTokenManager.initialize();
       await _initializeLocalNotifications();
 
-      _authStateSubscription = _client.auth.onAuthStateChange.listen((event) {
-        unawaited(_syncAfterAuthStateChange(event));
-      });
+      _authStateSubscription = _client.auth.onAuthStateChange.listen(
+        (event) {
+          unawaited(_syncAfterAuthStateChange(event));
+        },
+        onError: (Object error) {
+          PrintHelper.warning(
+            'Auth stream error (${error.runtimeType}).',
+            tag: 'Notifications',
+          );
+        },
+      );
 
       _tokenRefreshSubscription = _messaging.onTokenRefresh.listen((token) {
         unawaited(_syncAfterTokenRefresh(token));

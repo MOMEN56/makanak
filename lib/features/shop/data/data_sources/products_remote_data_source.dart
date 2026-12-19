@@ -1,4 +1,4 @@
-﻿import 'package:makanak/core/services/supabase_remote_data_source.dart';
+import 'package:makanak/core/services/supabase_remote_data_source.dart';
 
 class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
   const ProductsRemoteDataSource(super.client);
@@ -85,15 +85,15 @@ class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
     }
 
     final data = await guardedRequest(
-      () => client
-          .from('products')
-          .select(_productSelectColumns)
-          .eq('shop_id', normalizedShopId)
-          .eq('id', normalizedProductId)
-          .eq('is_visible', true)
-          .maybeSingle(),
+      () =>
+          client
+              .from('products')
+              .select(_productSelectColumns)
+              .eq('shop_id', normalizedShopId)
+              .eq('id', normalizedProductId)
+              .eq('is_visible', true)
+              .maybeSingle(),
       operation: 'fetchProductByShopAndId',
-      log: true,
     );
 
     if (data == null) {
@@ -103,4 +103,3 @@ class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
     return Map<String, dynamic>.from(data);
   }
 }
-

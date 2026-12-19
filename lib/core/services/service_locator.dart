@@ -217,7 +217,6 @@ void _registerDeepLinkingFeature() {
 
   getIt.registerLazySingleton<DeepLinkNavigator>(
     () => DeepLinkNavigator(
-      getIt<SupabaseAuthService>(),
       getIt<ShopsRepo>(),
       getIt<ProductsRepo>(),
       getIt<PendingDeepLinkManager>(),
@@ -232,6 +231,7 @@ void _registerDeepLinkingFeature() {
     () => InstallReferrerService(
       getIt<InstallReferrerParser>(),
       getIt<DeepLinkNavigator>(),
+      getIt<PendingDeepLinkManager>(),
     ),
   );
 }
@@ -268,15 +268,6 @@ void _registerCartFeature() {
 }
 
 Future<void> resetAuthenticatedSessionState() async {
-  await CartLocalStorage.clearLegacyCart();
   await getIt<CartCubitRegistry>().disposeAll();
-}
-
-String requireAuthenticatedUserId() {
-  final userId = getIt<SupabaseAuthService>().currentSession?.user.id.trim();
-  if (userId == null || userId.isEmpty) {
-    throw StateError('CartCubit can only be created after sign in.');
-  }
-
-  return userId;
+  await CartLocalStorage.clearLegacyCart();
 }

@@ -1,5 +1,6 @@
 package com.makanak.app
 
+import android.util.Log
 import com.android.installreferrer.api.InstallReferrerClient
 import com.android.installreferrer.api.InstallReferrerStateListener
 import io.flutter.embedding.android.FlutterActivity
@@ -33,6 +34,7 @@ class MainActivity : FlutterActivity() {
             hasReplied = true
             result.success(referrer)
             runCatching { client.endConnection() }
+                .onFailure { Log.w("InstallReferrer", "Could not close connection") }
         }
 
         try {
@@ -40,6 +42,7 @@ class MainActivity : FlutterActivity() {
                 object : InstallReferrerStateListener {
                     override fun onInstallReferrerSetupFinished(responseCode: Int) {
                         if (responseCode != InstallReferrerClient.InstallReferrerResponse.OK) {
+                            Log.w("InstallReferrer", "Setup failed ($responseCode)")
                             finish(null)
                             return
                         }
@@ -47,17 +50,19 @@ class MainActivity : FlutterActivity() {
                         val referrer =
                             runCatching {
                                 client.installReferrer.installReferrer
-                            }.getOrNull()
+                            }.onFailure { Log.w("InstallReferrer", "Read failed") }.getOrNull()
 
                         finish(referrer)
                     }
 
                     override fun onInstallReferrerServiceDisconnected() {
+                        Log.w("InstallReferrer", "Service disconnected")
                         finish(null)
                     }
                 },
             )
         } catch (_: Exception) {
+            Log.w("InstallReferrer", "Connection failed")
             finish(null)
         }
     }
