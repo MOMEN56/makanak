@@ -35,6 +35,8 @@
 | `lib/makanak_app.dart` | تنظيم جاهزية المصادقة والإعدادات والملاحة والإشعارات وإعادة التحقق عند الاستئناف باستخدام GetIt وBlocListener. |
 | `lib/core/services/supabase_client_service.dart` | استخدام اسم معامل المفتاح الحالي وتعطيل سجلات SDK الخام. لم تتغير قيمة المفتاح. |
 | `pubspec.yaml` | رفع الحد الأدنى لـ`supabase_flutter` من 2.10.6 إلى 2.13.0 لدعم `publishableKey`. لم أضف حزمًا أو أغيّر رقم الإصدار. |
+| `android/app/build.gradle.kts` | ضبط `compileSdk` و`targetSdk` على 36 مع إبقاء `minSdk` عند 23 والحفاظ على التوقيع. |
+| `android/settings.gradle.kts` و`android/gradle/wrapper/gradle-wrapper.properties` | تحديث Android Gradle Plugin إلى 8.9.3 وGradle إلى 8.11.1 وفق إعدادات التطوير المحلية و[جدول توافق Android](https://developer.android.com/studio/releases#api-level-support). |
 | `lib/core/services/supabase_auth_service.dart` | عزل طلبات التجديد وجلب هوية المستخدم وإبطال الجلسة المحلية المرفوضة. |
 | `lib/features/auth/domain/repos/auth_repo.dart` | تحديد عقد التحقق من الجلسة وفحوص الصلاحية والتطابق وتمرير الاسم إلى مزامنة الملف. |
 | `lib/features/auth/data/repos/auth_repo_impl.dart` | فصل المصادقة والمزامنة، وتصنيف الرفض والفشل المؤقت، وفحص الجلسة قبل كتابة الملف. |
@@ -73,6 +75,7 @@
 | `flutter analyze --no-pub` | نجح دون ملاحظات. |
 | `flutter test --no-pub -r expanded` | 34 اختبارًا ناجحًا، منها 9 لدورة المصادقة و9 لخدمات الجلسة و13 للروابط والتنقل و3 لتشغيل التطبيق. |
 | `flutter build apk --debug --no-pub` | نجح. الملف في `build/app/outputs/flutter-apk/app-debug.apk`. تحققت من اسم الحزمة وإدراج قاعدتي النسخ الاحتياطي في الـManifest المدمج. |
+| `aapt dump badging` على ملف APK الناتج | تأكدت من `compileSdkVersion=36` و`targetSdkVersion=36` و`minSdkVersion=23` والحزمة `com.makanak.app`. |
 
 ### تغطية الحالات الـ18 المطلوبة
 
@@ -99,7 +102,7 @@
 
 ## تجهيز نسخة Google Play Internal Testing
 
-1. راجع فرق فرع الإصلاح مع نسخة الإصدار المعتمدة. نتيجة بناء الفرع الحالية `versionName=1.0.4` و`versionCode=1` و`targetSdkVersion=35`. توجد في مجلد العمل الأصلي تعديلات منفصلة إلى API 36 و`2.2.3+8` وGradle. لم أدمجها تلقائيًا لأنها تتضمن أيضًا تعديلات على التوقيع. طبّق إعدادات إصدار متوافقة بعد مراجعتها. تشترط [سياسة الاستهداف لتحديثات تطبيقات الهواتف](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en) استهداف API 36 أو أعلى. راجع Play Console قبل الرفع.
+1. يستهدف فرع الإصلاح Android 16 ‏(`targetSdkVersion=36`). ما زال رقم الإصدار في الفرع `versionName=1.0.4` و`versionCode=1`. بقيت تغييرات الإصدار `2.2.3+8` والتوقيع في مجلد العمل الأصلي منفصلة. راجع رقم البناء المتاح في Play Console و[سياسة الاستهداف](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en) قبل الرفع.
 2. استخدم إعدادات الرفع المحلية المعتمدة لنفس `com.makanak.app` على جهاز الإصدار. راجع وجود الملفات المحلية اللازمة، ومنها إعدادات Google وخدمة المصادقة و`android/key.properties` ومفتاح الرفع. لا تضع هذه الملفات في Git. تأكد من توافق بصمات شهادة **Play App Signing** مع إعدادات Google Sign-In وملف `assetlinks.json` على نطاق الروابط.
 3. اختر رقم بناء أكبر من أعلى رقم مستخدم في Play Console، واسم إصدار واضحًا للمختبرين. أعد تشغيل التحليل والاختبارات على ملفات الإصدار المدمجة. يمكن تمرير القيم في PowerShell بعد ضبط متغيري البيئة `MAKANAK_BUILD_NAME` و`MAKANAK_BUILD_NUMBER` على القيم المعتمدة.
 
