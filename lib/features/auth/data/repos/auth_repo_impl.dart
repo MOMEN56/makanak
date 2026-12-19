@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:flutter/services.dart';
 import 'package:makanak/core/errors/database_exception.dart';
 import 'package:makanak/core/errors/failures.dart';
+import 'package:makanak/core/helper/print_helper.dart';
+import 'package:makanak/core/services/request_timeout.dart';
 import 'package:makanak/core/utils/app_strings.dart';
 import 'package:makanak/core/services/google_sign_in_service.dart';
 import 'package:makanak/core/services/services.dart';
@@ -34,6 +38,81 @@ class AuthRepoImpl implements AuthRepo {
   supa.Session? getCurrentSession() => _authService.currentSession;
 
   @override
+  Future<Either<Failure, supa.Session?>> validateSession() async {
+    final initial = getCurrentSession();
+    if (initial == null) return right(null);
+    supa.Session session = initial;
+
+    try {
+      if (!session.isUsable) {
+        if (session.refreshToken?.isNotEmpty != true) {
+          return _discardInvalid(session);
+        }
+        PrintHelper.tag('Auth', 'Refreshing expired or malformed session.');
+        final refreshed = await _authService.refreshSession().timeout(
+          RequestTimeout.normal,
+        );
+        if (refreshed == null ||
+            !refreshed.isUsable ||
+            refreshed.user.id != session.user.id) {
+          return _discardInvalid(session);
+        }
+        session = refreshed;
+        PrintHelper.tag('Auth', 'Session refreshed.');
+      }
+
+      if (!session.matches(getCurrentSession())) return right(null);
+      final id = await _authService
+          .fetchUserId(session)
+          .timeout(RequestTimeout.normal);
+      if (!session.matches(getCurrentSession())) return right(null);
+      if (id != session.user.id) return _discardInvalid(session);
+      PrintHelper.tag('Auth', 'Session verified.');
+      return right(session);
+    } on supa.AuthException catch (error) {
+      AuthLogger.logFailure('Session validation', error);
+      if (error is supa.AuthRetryableFetchException) {
+        return left(const Failure.network(AppStrings.authNetworkError));
+      }
+      if (error is supa.AuthSessionMissingException ||
+          const {'400', '401', '403'}.contains(error.statusCode) ||
+          const {
+            'bad_jwt',
+            'session_not_found',
+            'refresh_token_not_found',
+            'refresh_token_already_used',
+            'user_not_found',
+            'session_expired',
+          }.contains(error.code)) {
+        return _discardInvalid(session);
+      }
+      return left(const Failure(AppStrings.authSessionStartError));
+    } on TimeoutException catch (error) {
+      AuthLogger.logFailure('Session validation', error);
+      return left(const Failure.network(AppStrings.authNetworkError));
+    } catch (error) {
+      AuthLogger.logFailure('Session validation', error);
+      return left(const Failure(AppStrings.authSessionStartError));
+    }
+  }
+
+  Future<Either<Failure, supa.Session?>> _discardInvalid(
+    supa.Session session,
+  ) async {
+    if (session.matches(getCurrentSession())) {
+      PrintHelper.warning('Discarding rejected session.', tag: 'Auth');
+      try {
+        await _authService.discardInvalidSession().timeout(
+          RequestTimeout.normal,
+        );
+      } catch (error) {
+        AuthLogger.logFailure('Clearing rejected session', error);
+      }
+    }
+    return right(null);
+  }
+
+  @override
   Future<Either<Failure, AuthOperationResult>> signInWithEmailPassword({
     required String email,
     required String password,
@@ -48,12 +127,12 @@ class AuthRepoImpl implements AuthRepo {
         return left(const Failure(AppStrings.authSessionStartError));
       }
 
-      return _buildAuthResult(session);
+      return right(AuthOperationResult(session: session));
     } on supa.AuthException catch (error) {
-      AuthLogger.logAuthException('Email sign-in', error);
+      AuthLogger.logFailure('Email sign-in', error);
       return left(Failure(AuthErrorMapper.mapAuthError(error)));
-    } catch (_) {
-      await _rollbackAuthSession();
+    } catch (error) {
+      AuthLogger.logFailure('Authentication request', error);
       return left(const Failure(AppStrings.authSignInError));
     }
   }
@@ -79,12 +158,14 @@ class AuthRepoImpl implements AuthRepo {
         );
       }
 
-      return _buildAuthResult(session, fallbackFullName: fullName);
+      return right(
+        AuthOperationResult(session: session, fallbackFullName: fullName),
+      );
     } on supa.AuthException catch (error) {
-      AuthLogger.logAuthException('Email sign-up', error);
+      AuthLogger.logFailure('Email sign-up', error);
       return left(Failure(AuthErrorMapper.mapAuthError(error, isSignUp: true)));
-    } catch (_) {
-      await _rollbackAuthSession();
+    } catch (error) {
+      AuthLogger.logFailure('Authentication request', error);
       return left(const Failure(AppStrings.authSignUpError));
     }
   }
@@ -106,13 +187,6 @@ class AuthRepoImpl implements AuthRepo {
     if (fallbackResult != null) return fallbackResult;
 
     return left(const Failure(AppStrings.googleSignInStartError));
-  }
-
-  @override
-  Future<Either<Failure, ProfileEntity?>> syncProfileForSession(
-    supa.Session session,
-  ) {
-    return _syncProfileForSession(session);
   }
 
   Future<Either<Failure, AuthOperationResult>> _signInWithGoogleNative() async {
@@ -149,9 +223,14 @@ class AuthRepoImpl implements AuthRepo {
         return left(const Failure(AppStrings.googleSignInCompleteError));
       }
 
-      return _buildAuthResult(session, fallbackFullName: nativeSignIn.fullName);
-    } on PlatformException catch (error, stackTrace) {
-      AuthLogger.logGooglePlatformException(error, stackTrace);
+      return right(
+        AuthOperationResult(
+          session: session,
+          fallbackFullName: nativeSignIn.fullName,
+        ),
+      );
+    } on PlatformException catch (error) {
+      AuthLogger.logFailure('Google platform sign-in', error);
       if (_isGoogleCancellation(error)) {
         return right(
           const AuthOperationResult(message: AppStrings.googleSignInCancelled),
@@ -160,13 +239,14 @@ class AuthRepoImpl implements AuthRepo {
       return left(Failure(AuthErrorMapper.mapGooglePlatformError(error)));
     } on supa.AuthException catch (error) {
       return left(Failure(AuthErrorMapper.mapAuthError(error)));
-    } catch (error, stackTrace) {
-      AuthLogger.logUnexpectedGoogleSignInError(error, stackTrace);
+    } catch (error) {
+      AuthLogger.logFailure('Google sign-in', error);
       return left(const Failure(AppStrings.googleSignInError));
     }
   }
 
-  Future<Either<Failure, ProfileEntity?>> _syncProfileForSession(
+  @override
+  Future<Either<Failure, ProfileEntity?>> syncProfileForSession(
     supa.Session session, {
     String? fallbackFullName,
   }) async {
@@ -174,6 +254,9 @@ class AuthRepoImpl implements AuthRepo {
       final user = session.user;
       final existingProfileData = await _profileRemoteDataSource
           .fetchProfileById(user.id);
+      if (!session.matches(getCurrentSession()) || !session.isUsable) {
+        return left(const Failure(AppStrings.authSessionStartError));
+      }
       final existingProfile =
           existingProfileData == null
               ? null
@@ -201,9 +284,13 @@ class AuthRepoImpl implements AuthRepo {
         ),
       );
     } on DatabaseException catch (e) {
-      AuthLogger.logAuthException('syncProfile', supa.AuthException(e.message));
+      AuthLogger.logFailure('Profile sync', e);
+      if (e.isNetwork) {
+        return left(const Failure.network(AppStrings.authNetworkError));
+      }
       return left(const Failure(AppStrings.authProfileSyncError));
-    } catch (_) {
+    } catch (error) {
+      AuthLogger.logFailure('Profile sync', error);
       return left(const Failure(AppStrings.authProfileSyncError));
     }
   }
@@ -213,42 +300,17 @@ class AuthRepoImpl implements AuthRepo {
     try {
       try {
         await _pushNotificationService.detachCurrentDevice();
-      } catch (_) {}
+      } catch (error) {
+        AuthLogger.logFailure('Detach device', error);
+      }
 
       await _authService.signOut();
       await _googleSignInService.signOut();
       return right(null);
-    } catch (_) {
+    } catch (error) {
+      AuthLogger.logFailure('Sign out', error);
       return left(const Failure(AppStrings.authSignOutError));
     }
-  }
-
-  Future<Either<Failure, AuthOperationResult>> _buildAuthResult(
-    supa.Session session, {
-    String? fallbackFullName,
-  }) async {
-    final profileResult = await _syncProfileForSession(
-      session,
-      fallbackFullName: fallbackFullName,
-    );
-    if (profileResult.isLeft()) {
-      await _rollbackAuthSession();
-    }
-    return profileResult.fold(
-      left,
-      (profile) =>
-          right(AuthOperationResult(profile: profile, session: session)),
-    );
-  }
-
-  Future<void> _rollbackAuthSession() async {
-    try {
-      await _authService.signOut();
-    } catch (_) {}
-
-    try {
-      await _googleSignInService.signOut();
-    } catch (_) {}
   }
 
   Future<Either<Failure, AuthOperationResult>?>
@@ -266,8 +328,8 @@ class AuthRepoImpl implements AuthRepo {
       );
     } on supa.AuthException catch (error) {
       return left(Failure(AuthErrorMapper.mapAuthError(error)));
-    } catch (_) {
-      await _rollbackAuthSession();
+    } catch (error) {
+      AuthLogger.logFailure('Authentication request', error);
       return null;
     }
   }

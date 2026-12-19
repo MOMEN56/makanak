@@ -43,7 +43,6 @@ class ShopsRemoteDataSource extends SupabaseRemoteDataSource {
               .eq('is_active', true)
               .maybeSingle(),
       operation: 'fetchShopById',
-      log: true,
     );
 
     if (data == null) {

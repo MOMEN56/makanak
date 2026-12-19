@@ -5,11 +5,12 @@ class ProfileRemoteDataSource extends SupabaseRemoteDataSource {
 
   Future<Map<String, dynamic>?> fetchProfileById(String id) async {
     final data = await guardedRequest(
-      () => client
-          .from('profiles')
-          .select('id, full_name, role')
-          .eq('id', id)
-          .maybeSingle(),
+      () =>
+          client
+              .from('profiles')
+              .select('id, full_name, role')
+              .eq('id', id)
+              .maybeSingle(),
       operation: 'fetchProfileById',
     );
 
@@ -24,13 +25,13 @@ class ProfileRemoteDataSource extends SupabaseRemoteDataSource {
     Map<String, dynamic> profile,
   ) async {
     final data = await guardedRequest(
-      () => client
-          .from('profiles')
-          .upsert(profile, onConflict: 'id')
-          .select('id, full_name, role')
-          .single(),
+      () =>
+          client
+              .from('profiles')
+              .upsert(profile, onConflict: 'id')
+              .select('id, full_name, role')
+              .single(),
       operation: 'upsertProfile',
-      log: true,
     );
 
     return Map<String, dynamic>.from(data);

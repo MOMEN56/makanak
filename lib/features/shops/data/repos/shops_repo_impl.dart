@@ -44,6 +44,7 @@ class ShopsRepoImpl implements ShopsRepo {
 
       return right(ShopModel.fromJson(shopData));
     } on DatabaseException catch (error) {
+      if (error.code == '22P02') return right(null);
       return left(
         FailureMapper.fromDatabaseException(
           error,

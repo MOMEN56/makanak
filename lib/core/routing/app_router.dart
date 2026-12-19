@@ -7,6 +7,7 @@ import 'package:makanak/core/routing/app_route_arguments.dart';
 import 'package:makanak/core/routing/route_error_view.dart';
 import 'package:makanak/core/services/service_locator.dart';
 import 'package:makanak/core/utils/app_strings.dart';
+import 'package:makanak/features/auth/presentation/manager/auth_cubit/auth_cubit.dart';
 import 'package:makanak/features/auth/presentation/views/auth_gate_view.dart';
 import 'package:makanak/features/auth/presentation/views/sign_in_view.dart';
 import 'package:makanak/features/auth/presentation/views/sign_up_view.dart';
@@ -52,7 +53,8 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
       return _fadeRoute(
         settings: settings,
         builder:
-            (_) => _CartFlowProviders(
+            (_) => _CartCubitProvider(
+              withAddress: true,
               shopId: cartArgs?.shopId,
               child: CartView(cartArguments: cartArgs),
             ),
@@ -66,7 +68,8 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
       return _fadeRoute(
         settings: settings,
         builder:
-            (_) => _CartFlowProviders(
+            (_) => _CartCubitProvider(
+              withAddress: true,
               shopId: cartArgs?.shopId,
               child: AddUserAddressView(cartArguments: cartArgs),
             ),
@@ -80,7 +83,8 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
       return _fadeRoute(
         settings: settings,
         builder:
-            (_) => _CartFlowProviders(
+            (_) => _CartCubitProvider(
+              withAddress: true,
               shopId: cartArgs?.shopId,
               child: ConfirmingOrderView(cartArguments: cartArgs),
             ),
@@ -202,7 +206,18 @@ Route<dynamic> _fadeRoute({
     settings: settings,
     transitionDuration: const Duration(milliseconds: 300),
     reverseTransitionDuration: const Duration(milliseconds: 300),
-    pageBuilder: (context, animation, secondaryAnimation) => builder(context),
+    pageBuilder: (context, animation, secondaryAnimation) {
+      const publicRoutes = {
+        AuthGateView.routeName,
+        SignInView.routeName,
+        SignUpView.routeName,
+      };
+      if (!publicRoutes.contains(settings.name) &&
+          context.read<AuthCubit>().authenticatedUserId == null) {
+        return const AuthGateView();
+      }
+      return builder(context);
+    },
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       return FadeTransition(opacity: animation, child: child);
     },
@@ -210,42 +225,31 @@ Route<dynamic> _fadeRoute({
 }
 
 class _CartCubitProvider extends StatelessWidget {
-  const _CartCubitProvider({required this.child, this.shopId});
+  const _CartCubitProvider({
+    required this.child,
+    this.shopId,
+    this.withAddress = false,
+  });
 
   final Widget child;
   final String? shopId;
+  final bool withAddress;
 
   @override
   Widget build(BuildContext context) {
+    final userId = context.read<AuthCubit>().authenticatedUserId;
+    if (userId == null) return const AuthGateView();
+    final cart = getIt<CartCubitRegistry>().forUser(userId);
+    unawaited(cart.restoreSavedCart(shopId: shopId));
     return BlocProvider<CartCubit>.value(
-      value: _currentUserCartCubit(shopId),
-      child: child,
+      value: cart,
+      child:
+          withAddress
+              ? BlocProvider<AddressCubit>(
+                create: (_) => getIt<AddressCubit>(),
+                child: child,
+              )
+              : child,
     );
   }
-}
-
-class _CartFlowProviders extends StatelessWidget {
-  const _CartFlowProviders({required this.child, this.shopId});
-
-  final Widget child;
-  final String? shopId;
-
-  @override
-  Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider<CartCubit>.value(value: _currentUserCartCubit(shopId)),
-        BlocProvider<AddressCubit>(create: (_) => getIt<AddressCubit>()),
-      ],
-      child: child,
-    );
-  }
-}
-
-CartCubit _currentUserCartCubit(String? shopId) {
-  final cubit = getIt<CartCubitRegistry>().forUser(
-    requireAuthenticatedUserId(),
-  );
-  unawaited(cubit.restoreSavedCart(shopId: shopId));
-  return cubit;
 }

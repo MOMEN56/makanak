@@ -7,7 +7,8 @@ abstract final class SupabaseClientService {
   static Future<void> initialize() {
     return Supabase.initialize(
       url: AppKeys.supabaseUrl,
-      anonKey: AppKeys.supabaseAnonKey,
+      publishableKey: AppKeys.supabaseAnonKey,
+      debug: false,
       authOptions: const FlutterAuthClientOptions(
         authFlowType: AuthFlowType.pkce,
       ),

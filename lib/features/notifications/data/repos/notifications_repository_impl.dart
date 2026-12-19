@@ -16,9 +16,17 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
       unawaited(_refreshAfterPushEvent());
     });
 
-    _authStateSubscription = _client.auth.onAuthStateChange.listen((authState) {
-      unawaited(_handleAuthStateChange(authState));
-    });
+    _authStateSubscription = _client.auth.onAuthStateChange.listen(
+      (authState) {
+        unawaited(_handleAuthStateChange(authState));
+      },
+      onError: (Object error) {
+        PrintHelper.warning(
+          'Auth stream error (${error.runtimeType}).',
+          tag: 'Notifications',
+        );
+      },
+    );
   }
 
   static const int _defaultLimit = 50;

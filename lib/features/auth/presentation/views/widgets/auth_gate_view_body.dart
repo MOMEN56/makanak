@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:gap/gap.dart';
+import 'package:makanak/core/routing/route_error_view.dart';
 import 'package:makanak/core/utils/app_colors.dart';
 import 'package:makanak/core/utils/app_strings.dart';
 import 'package:makanak/core/utils/app_text_styles.dart';
@@ -21,6 +22,11 @@ class AuthGateViewBody extends StatelessWidget {
       builder: (context, state) {
         return switch (state) {
           AuthAuthenticated() => const BottomNavigationView(),
+          AuthCheckFailed(:final message) => RouteErrorView(
+            message: message,
+            actionLabel: AppStrings.retry,
+            onActionPressed: context.read<AuthCubit>().retrySession,
+          ),
           AuthUnauthenticated() => const SignInView(),
           _ => Directionality(
             textDirection: TextDirection.rtl,

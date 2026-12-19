@@ -14,9 +14,8 @@ import 'package:makanak/core/utils/app_colors.dart';
 import 'package:makanak/core/utils/app_navigator_key.dart';
 import 'package:makanak/core/utils/app_route_tracker.dart';
 import 'package:makanak/core/utils/app_strings.dart';
-import 'package:makanak/features/app_remote_config/data/data_sources/app_remote_config_local_data_source.dart';
-import 'package:makanak/features/app_remote_config/data/data_sources/app_remote_config_remote_data_source.dart';
-import 'package:makanak/features/app_remote_config/data/repos/app_remote_config_repo_impl.dart';
+import 'package:makanak/features/app_remote_config/domain/entities/app_access_result.dart';
+import 'package:makanak/features/app_remote_config/presentation/manager/app_remote_config_cubit/app_remote_config_state.dart';
 import 'package:makanak/features/app_remote_config/presentation/manager/app_remote_config_cubit/app_remote_config_cubit.dart';
 import 'package:makanak/features/app_remote_config/presentation/views/app_remote_config_gate_view.dart';
 import 'package:makanak/features/auth/presentation/manager/auth_cubit/auth_cubit.dart';
@@ -24,7 +23,6 @@ import 'package:makanak/features/auth/presentation/manager/auth_cubit/auth_state
 import 'package:makanak/features/auth/presentation/views/auth_gate_view.dart';
 import 'package:makanak/shared/views/release_error_view.dart';
 import 'package:makanak/shared/widgets/app_system_ui_wrapper.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
 
 class MakanakApp extends StatefulWidget {
   const MakanakApp({super.key});
@@ -33,7 +31,11 @@ class MakanakApp extends StatefulWidget {
   State<MakanakApp> createState() => _MakanakAppState();
 }
 
-class _MakanakAppState extends State<MakanakApp> {
+class _MakanakAppState extends State<MakanakApp> with WidgetsBindingObserver {
+  late final AuthCubit _authCubit;
+  late final DeepLinkNavigator _links;
+  late final PushNotificationService _push;
+  bool _hadAuthenticatedSession = false;
   late final AppRemoteConfigCubit _appRemoteConfigCubit;
   late final DeepLinkService _deepLinkService;
   late final InstallReferrerService _installReferrerService;
@@ -42,16 +44,15 @@ class _MakanakAppState extends State<MakanakApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _authCubit = getIt<AuthCubit>();
+    _links = getIt<DeepLinkNavigator>();
+    _push = getIt<PushNotificationService>();
     _previousErrorWidgetBuilder = ErrorWidget.builder;
     _configureReleaseErrorWidget();
     _deepLinkService = getIt<DeepLinkService>();
     _installReferrerService = getIt<InstallReferrerService>();
-    _appRemoteConfigCubit = AppRemoteConfigCubit(
-      AppRemoteConfigRepoImpl(
-        AppRemoteConfigRemoteDataSource(getIt<SupabaseClient>()),
-        const AppRemoteConfigLocalDataSource(),
-      ),
-    );
+    _appRemoteConfigCubit = getIt<AppRemoteConfigCubit>();
     unawaited(_appRemoteConfigCubit.checkAccessOnce());
     unawaited(_deepLinkService.initialize());
     unawaited(_installReferrerService.initialize());
@@ -59,6 +60,8 @@ class _MakanakAppState extends State<MakanakApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _resetNavigation();
     unawaited(_deepLinkService.dispose());
     _restoreErrorWidgetBuilder();
     _appRemoteConfigCubit.close();
@@ -84,49 +87,81 @@ class _MakanakAppState extends State<MakanakApp> {
     appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
-  Future<void> _handleAuthenticatedNavigation(
-    DeepLinkNavigator deepLinkNavigator,
-    PushNotificationService pushNotificationService,
-  ) async {
-    await deepLinkNavigator.openPendingAfterLogin();
-    await pushNotificationService.markNavigationReady();
+  bool get _accessAllowed {
+    final config = _appRemoteConfigCubit.state;
+    return config is AppRemoteConfigResolved &&
+        config.result.status == AppAccessStatus.allowed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_authCubit.state is AuthAuthenticated &&
+        _authCubit.authenticatedUserId == null) {
+      unawaited(_authCubit.retrySession());
+    } else {
+      unawaited(_enableNavigation());
+    }
+  }
+
+  void _resetNavigation() {
+    _links.resetNavigationReadiness();
+    _push.resetNavigationReadiness();
+  }
+
+  Future<void> _enableNavigation() async {
+    if (!_accessAllowed || _authCubit.authenticatedUserId == null) return;
+    await WidgetsBinding.instance.endOfFrame;
+    String? currentUser() =>
+        mounted && _accessAllowed && appNavigatorKey.currentState != null
+            ? _authCubit.authenticatedUserId
+            : null;
+
+    final user = currentUser();
+    if (user == null) return;
+    await _links.openPendingAfterLogin(currentUser);
+    if (currentUser() == user) await _push.markNavigationReady();
+  }
+
+  void _handleAuthState(BuildContext context, AuthState state) {
+    if (state != _authCubit.state) return;
+    if (state is! AuthAuthenticated) _resetNavigation();
+    if (state is AuthLoading) return;
+
+    final signedIn = state is AuthAuthenticated;
+    if (!signedIn && _hadAuthenticatedSession) {
+      unawaited(resetAuthenticatedSessionState());
+    }
+    final returnToGate =
+        signedIn || _hadAuthenticatedSession || state is AuthCheckFailed;
+    _hadAuthenticatedSession = signedIn;
+    if (returnToGate) {
+      appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
+        AuthGateView.routeName,
+        (route) => false,
+      );
+    }
+    if (signedIn) unawaited(_enableNavigation());
   }
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider<AuthCubit>(
-      create: (_) => getIt<AuthCubit>()..initialize(),
-      child: BlocListener<AuthCubit, AuthState>(
-        listenWhen: _shouldReturnToAuthGate,
-        listener: (context, state) {
-          final deepLinkNavigator = getIt<DeepLinkNavigator>();
-          final pushNotificationService = getIt<PushNotificationService>();
-
-          if (state is AuthUnauthenticated) {
-            deepLinkNavigator.resetNavigationReadiness();
-          }
-
-          if (state is AuthUnauthenticated && !state.hasMessage) {
-            pushNotificationService.resetNavigationReadiness();
-            unawaited(resetAuthenticatedSessionState());
-          }
-
-          appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
-            AuthGateView.routeName,
-            (route) => false,
-          );
-
-          if (state is AuthAuthenticated) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              unawaited(
-                _handleAuthenticatedNavigation(
-                  deepLinkNavigator,
-                  pushNotificationService,
-                ),
-              );
-            });
-          }
-        },
+      create: (_) => _authCubit..initialize(),
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<AuthCubit, AuthState>(listener: _handleAuthState),
+          BlocListener<AppRemoteConfigCubit, AppRemoteConfigState>(
+            bloc: _appRemoteConfigCubit,
+            listener: (_, state) {
+              if (_accessAllowed) {
+                unawaited(_enableNavigation());
+              } else {
+                _resetNavigation();
+              }
+            },
+          ),
+        ],
         child: MaterialApp(
           navigatorKey: appNavigatorKey,
           navigatorObservers: [appRouteObserver],
@@ -164,15 +199,4 @@ class _MakanakAppState extends State<MakanakApp> {
       ),
     );
   }
-}
-
-bool _shouldReturnToAuthGate(AuthState previous, AuthState current) {
-  final becameAuthenticated =
-      previous is! AuthAuthenticated && current is AuthAuthenticated;
-  final becameUnauthenticated =
-      previous is! AuthUnauthenticated &&
-      current is AuthUnauthenticated &&
-      !current.hasMessage;
-
-  return becameAuthenticated || becameUnauthenticated;
 }
