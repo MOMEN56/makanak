@@ -9,179 +9,233 @@ import 'package:makanak/features/notifications/data/models/app_notification_mode
 import 'package:makanak/features/notifications/data/repos/notifications_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class SupabaseNotificationsRepository implements NotificationsRepository {
-  SupabaseNotificationsRepository(this._client, this._pushNotificationService)
-    : _currentUserId = _readCurrentUserId(_client) {
-    _pushSubscription = _pushNotificationService.notificationEvents.listen((_) {
-      unawaited(_refreshAfterPushEvent());
-    });
+import 'package:makanak/core/pagination/paginated_result.dart';
+import 'package:makanak/core/pagination/pagination_cursor.dart';
+import 'package:makanak/core/pagination/pagination_config.dart';
 
-    _authStateSubscription = _client.auth.onAuthStateChange.listen(
-      (authState) {
-        unawaited(_handleAuthStateChange(authState));
+class SupabaseNotificationsRepository implements NotificationsRepository {
+  SupabaseNotificationsRepository(this._client, PushNotificationService push) {
+    _userId = _currentUser;
+    _pushSubscription = push.notificationEvents.listen((_) {
+      if (!isAuthenticated) return;
+      _changes.add(const NotificationsReceived());
+      if (!_latestEvents.hasListener) _hasLatest = false;
+      _refreshLatest();
+    });
+    _authSubscription = _client.auth.onAuthStateChange.listen(
+      (event) {
+        _syncAccount(force: event.event == AuthChangeEvent.signedOut);
       },
       onError: (Object error) {
         PrintHelper.warning(
-          'Auth stream error (${error.runtimeType}).',
+          'Notification auth stream interrupted.',
           tag: 'Notifications',
         );
+        _syncAccount();
       },
     );
   }
 
-  static const int _defaultLimit = 50;
-
+  static const _columns = 'id, title, body, type, data, read_at, created_at';
   final SupabaseClient _client;
-  final PushNotificationService _pushNotificationService;
-  final StreamController<List<AppNotificationModel>> _controller =
-      StreamController<List<AppNotificationModel>>.broadcast();
+  final _changes = StreamController<NotificationChange>.broadcast(sync: true);
+  final _latestEvents = StreamController<AppNotificationModel?>.broadcast();
   late final StreamSubscription<NotificationEvent> _pushSubscription;
-  late final StreamSubscription<AuthState> _authStateSubscription;
+  late final StreamSubscription<AuthState> _authSubscription;
+  String? _userId;
+  int _generation = 0;
+  int _readRevision = 0;
+  int _latestRequest = 0;
+  bool _disposed = false;
+  AppNotificationModel? _latest;
+  bool _hasLatest = false;
+  Future<AppNotificationModel?>? _fetchingLatest;
+  bool _refreshAgain = false;
 
-  List<AppNotificationModel> _notifications = const [];
-  Future<List<AppNotificationModel>>? _inFlightFetch;
-  int _lastFetchLimit = _defaultLimit;
-  String? _currentUserId;
+  String? get _currentUser => _client.auth.currentSession?.user.id;
+  @override
+  int get sessionGeneration => _generation;
+  @override
+  bool get isAuthenticated =>
+      !_disposed && _userId != null && _userId == _currentUser;
+  @override
+  Stream<NotificationChange> get changes => _changes.stream;
+
+  bool _valid(int generation) => isAuthenticated && generation == _generation;
+
+  void _syncAccount({bool force = false}) {
+    if (_disposed || (!force && _userId == _currentUser)) return;
+    _userId = _currentUser;
+    _generation++;
+    _latestRequest++;
+    _latest = null;
+    _hasLatest = false;
+    _fetchingLatest = null;
+    _refreshAgain = false;
+    _latestEvents.add(null);
+    _changes.add(const NotificationSessionChanged());
+    _refreshLatest();
+  }
 
   @override
-  Future<AppNotificationModel?> fetchLatestNotification() async {
-    final notifications = await fetchNotifications(limit: _defaultLimit);
-    if (notifications.isEmpty) {
-      return null;
-    }
+  Stream<AppNotificationModel?> watchLatestNotification() =>
+      Stream.multi((sink) {
+        final subscription = _latestEvents.stream.listen(
+          sink.add,
+          onError: sink.addError,
+          onDone: sink.close,
+        );
+        sink.onCancel = subscription.cancel;
+        if (_hasLatest && isAuthenticated) sink.add(_latest);
+        if (!isAuthenticated) sink.add(null);
+        if (!_hasLatest && isAuthenticated && _fetchingLatest == null) {
+          _refreshLatest();
+        }
+      });
 
-    return notifications.first;
+  void _refreshLatest() {
+    if (!_latestEvents.hasListener || !isAuthenticated) return;
+    if (_fetchingLatest != null) {
+      _refreshAgain = true;
+      return;
+    }
+    final generation = _generation;
+    unawaited(
+      fetchLatestNotification().then<void>(
+        (_) {},
+        onError: (Object error) {
+          if (!_valid(generation)) return;
+          if (!_hasLatest) {
+            _latestEvents.addError(
+              const DatabaseException('Unable to load notifications'),
+            );
+          }
+          PrintHelper.warning(
+            'Latest notification refresh failed.',
+            tag: 'Notifications',
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Future<AppNotificationModel?> fetchLatestNotification() {
+    if (!isAuthenticated) return Future.value();
+    final active = _fetchingLatest;
+    if (active != null) return active;
+    final request = ++_latestRequest;
+    final generation = _generation;
+    return _fetchingLatest = _rows(limit: 1)
+        .then((rows) {
+          if (!_valid(generation)) return null;
+          _latest =
+              rows.isEmpty ? null : AppNotificationModel.fromJson(rows.single);
+          _hasLatest = true;
+          _latestEvents.add(_latest);
+          return _latest;
+        })
+        .whenComplete(() {
+          if (request != _latestRequest) return;
+          _fetchingLatest = null;
+          if (_refreshAgain) {
+            _refreshAgain = false;
+            _refreshLatest();
+          }
+        });
   }
 
   @override
   Future<List<AppNotificationModel>> fetchNotifications({
-    int limit = _defaultLimit,
-  }) {
-    final normalizedLimit = limit < 1 ? _defaultLimit : limit;
-    _lastFetchLimit = normalizedLimit;
+    int limit = 50,
+  }) async {
+    final rows = await _rows(limit: limit);
+    return List.unmodifiable(rows.map(AppNotificationModel.fromJson));
+  }
 
-    final inFlightFetch = _inFlightFetch;
-    if (inFlightFetch != null) {
-      return inFlightFetch;
+  @override
+  Future<PaginatedResult<AppNotificationModel>> fetchNotificationsPage({
+    PaginationCursor? cursor,
+  }) async {
+    const size = PaginationConfig.notificationsPageSize;
+    final rows = await _rows(limit: size + 1, cursor: cursor);
+    return PaginatedResult.fromRows(
+      rows,
+      pageSize: size,
+      useCursor: true,
+      after: cursor,
+      map: AppNotificationModel.fromJson,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _rows({
+    required int limit,
+    PaginationCursor? cursor,
+  }) async {
+    final generation = _generation;
+    final user = _userId;
+    if (user == null || !isAuthenticated) return const [];
+    while (_valid(generation)) {
+      final revision = _readRevision;
+      var query = _client
+          .from('notifications')
+          .select(_columns)
+          .eq('user_id', user);
+      if (cursor != null) query = query.or(cursor.olderThanFilter);
+      final rows = await _guardedRequest(
+        () => query
+            .order('created_at', ascending: false)
+            .order('id', ascending: false)
+            .limit(limit),
+      );
+      if (!_valid(generation)) return const [];
+      // A read update may have committed while this older snapshot was in flight.
+      if (revision == _readRevision) return rows;
     }
-
-    final future = _fetchNotificationsFromRemote(limit: normalizedLimit);
-    _inFlightFetch = future;
-
-    return future.whenComplete(() {
-      if (identical(_inFlightFetch, future)) {
-        _inFlightFetch = null;
-      }
-    });
+    return const [];
   }
 
   @override
   Future<void> markAsRead(String notificationId) async {
-    final normalizedId = notificationId.trim();
-    if (normalizedId.isEmpty || !_hasAuthenticatedUser) {
-      return;
-    }
-
-    final alreadyRead = _notifications.any(
-      (notification) => notification.id == normalizedId && notification.isRead,
-    );
-    if (alreadyRead) {
-      return;
-    }
-
-    final readAt = DateTime.now().toUtc();
-
-    await _guardedRequest(
-      () => _client
-          .from('notifications')
-          .update({'read_at': readAt.toIso8601String()})
-          .eq('id', normalizedId),
-    );
-
-    _notifications = _notifications
-        .map((notification) {
-          if (notification.id != normalizedId) {
-            return notification;
-          }
-
-          return notification.copyWith(readAt: readAt);
-        })
-        .toList(growable: false);
-    _emitNotifications();
+    final id = notificationId.trim();
+    if (id.isEmpty || (_latest?.id == id && _latest!.isRead)) return;
+    await _markRead(id);
   }
 
   @override
-  Future<void> markAllAsRead() async {
-    if (!_hasAuthenticatedUser) {
-      return;
-    }
+  Future<void> markAllAsRead() => _markRead(null);
 
+  Future<void> _markRead(String? id) async {
+    final generation = _generation;
+    final user = _userId;
+    if (user == null || !isAuthenticated) return;
     final readAt = DateTime.now().toUtc();
-
-    await _guardedRequest(
-      () => _client
+    await _guardedRequest(() {
+      final update = _client
           .from('notifications')
           .update({'read_at': readAt.toIso8601String()})
-          .isFilter('read_at', null),
-    );
-
-    if (_notifications.isEmpty) {
-      return;
+          .eq('user_id', user)
+          .isFilter('read_at', null);
+      return id == null ? update : update.eq('id', id);
+    });
+    if (!_valid(generation)) return;
+    _readRevision++;
+    final latest = _latest;
+    if (latest != null && !latest.isRead && (id == null || latest.id == id)) {
+      _latest = latest.copyWith(readAt: readAt);
+      _latestEvents.add(_latest);
     }
-
-    _notifications = _notifications
-        .map(
-          (notification) =>
-              notification.isRead
-                  ? notification
-                  : notification.copyWith(readAt: readAt),
-        )
-        .toList(growable: false);
-    _emitNotifications();
-  }
-
-  @override
-  Stream<List<AppNotificationModel>> watchNotifications() async* {
-    if (_notifications.isNotEmpty) {
-      yield List<AppNotificationModel>.unmodifiable(_notifications);
-    } else {
-      yield await fetchNotifications(limit: _lastFetchLimit);
-    }
-
-    yield* _controller.stream;
+    _changes.add(NotificationsRead(readAt, id: id));
   }
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
+    _generation++;
     await _pushSubscription.cancel();
-    await _authStateSubscription.cancel();
-    await _controller.close();
-  }
-
-  Future<List<AppNotificationModel>> _fetchNotificationsFromRemote({
-    required int limit,
-  }) async {
-    if (!_hasAuthenticatedUser) {
-      _notifications = const [];
-      _emitNotifications();
-      return const [];
-    }
-
-    final response = await _guardedRequest(
-      () => _client
-          .from('notifications')
-          .select('id, title, body, type, data, read_at, created_at')
-          .order('created_at', ascending: false)
-          .limit(limit),
-    );
-
-    final notifications = List<Map<String, dynamic>>.from(
-      response,
-    ).map(AppNotificationModel.fromJson).toList(growable: false);
-
-    _notifications = notifications;
-    _emitNotifications();
-    return List<AppNotificationModel>.unmodifiable(_notifications);
+    await _authSubscription.cancel();
+    await _latestEvents.close();
+    await _changes.close();
   }
 
   Future<T> _guardedRequest<T>(Future<T> Function() request) async {
@@ -194,85 +248,5 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
     } catch (_) {
       throw const DatabaseException('Unexpected database error');
     }
-  }
-
-  Future<void> _handleAuthStateChange(AuthState authState) async {
-    final nextUserId = authState.session?.user.id.trim();
-    final didUserChange = nextUserId != _currentUserId;
-    _currentUserId = nextUserId;
-
-    if (authState.event == AuthChangeEvent.signedOut || didUserChange) {
-      _notifications = const [];
-      _emitNotifications();
-    }
-
-    if (!didUserChange || !_controller.hasListener) {
-      return;
-    }
-
-    if (nextUserId == null || nextUserId.isEmpty) {
-      return;
-    }
-
-    try {
-      await fetchNotifications(limit: _lastFetchLimit);
-    } catch (error, stackTrace) {
-      _logBackgroundRefreshFailure(
-        'Notifications refresh failed after auth change.',
-        error,
-        stackTrace,
-      );
-    }
-  }
-
-  Future<void> _refreshAfterPushEvent() async {
-    if (!_controller.hasListener || !_hasAuthenticatedUser) {
-      return;
-    }
-
-    try {
-      await fetchNotifications(limit: _lastFetchLimit);
-    } catch (error, stackTrace) {
-      _logBackgroundRefreshFailure(
-        'Notifications refresh failed after push event.',
-        error,
-        stackTrace,
-      );
-    }
-  }
-
-  void _emitNotifications() {
-    if (_controller.isClosed) {
-      return;
-    }
-
-    _controller.add(List<AppNotificationModel>.unmodifiable(_notifications));
-  }
-
-  bool get _hasAuthenticatedUser {
-    final userId = _readCurrentUserId(_client);
-    return userId != null && userId.isNotEmpty;
-  }
-
-  static String? _readCurrentUserId(SupabaseClient client) {
-    final userId = client.auth.currentSession?.user.id.trim();
-    if (userId == null || userId.isEmpty) {
-      return null;
-    }
-
-    return userId;
-  }
-
-  void _logBackgroundRefreshFailure(
-    String message,
-    Object error,
-    StackTrace stackTrace,
-  ) {
-    PrintHelper.error(
-      message,
-      error: error,
-      stackTrace: stackTrace,
-      tag: 'Notifications',
-    );
   }
 }
