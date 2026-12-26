@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:makanak/core/pagination/pagination_status.dart';
+import 'package:makanak/features/shop/presentation/manager/products_cubit/products_cubit.dart';
+import 'package:makanak/shared/widgets/pagination_footer.dart';
+import 'package:makanak/shared/widgets/pagination_listener.dart';
 import 'package:makanak/core/routing/app_route_arguments.dart';
 import 'package:makanak/core/utils/app_strings.dart';
 import 'package:makanak/core/utils/assets.dart';
@@ -14,6 +19,9 @@ class ProductsList extends StatefulWidget {
   const ProductsList({
     super.key,
     required this.products,
+    required this.isActive,
+    required this.pagination,
+    required this.resetKey,
     required this.primaryColor,
     required this.resetSelectionSignal,
     required this.isShopOpen,
@@ -25,6 +33,9 @@ class ProductsList extends StatefulWidget {
   });
 
   final List<ProductModel> products;
+  final bool isActive;
+  final PaginationStatus pagination;
+  final Object resetKey;
   final Color primaryColor;
   final int resetSelectionSignal;
   final bool isShopOpen;
@@ -78,44 +89,64 @@ class _ProductsListState extends State<ProductsList> {
       );
     }
 
-    return GridView.builder(
-      padding: EdgeInsets.only(bottom: widget.bottomPadding),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      itemCount: visibleProducts.length,
-      gridDelegate: buildProductsGridDelegate(context),
-      itemBuilder: (context, index) {
-        final product = visibleProducts[index];
-        final quantity = _quantityFor(product, index);
+    final cubit = context.read<ProductsCubit>();
+    return PaginationListener(
+      enabled: widget.isActive && widget.pagination.canLoadMore,
+      resetKey: widget.resetKey,
+      onLoadMore: cubit.loadMore,
+      builder:
+          (controller) => CustomScrollView(
+            controller: controller,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              SliverGrid.builder(
+                itemCount: visibleProducts.length,
+                gridDelegate: buildProductsGridDelegate(context),
+                itemBuilder: (context, index) {
+                  final product = visibleProducts[index];
+                  final quantity = _quantityFor(product, index);
 
-        return ProductCard(
-          product: product,
-          quantity: quantity,
-          primaryColor: widget.primaryColor,
-          resetSignal: widget.resetSelectionSignal,
-          isShopOpen: widget.isShopOpen,
-          onTap: () async {
-            FocusManager.instance.primaryFocus?.unfocus();
-            final result = await Navigator.pushNamed(
-              context,
-              ProductDetailsView.routeName,
-              arguments: ProductDetailsRouteArguments.fromModels(
-                product: product,
-                primaryColor: widget.primaryColor,
-                shopModel: widget.shopModel,
-                initialQuantity: quantity,
-                returnToCartTab: widget.onCartRequested != null,
+                  return ProductCard(
+                    product: product,
+                    quantity: quantity,
+                    primaryColor: widget.primaryColor,
+                    resetSignal: widget.resetSelectionSignal,
+                    isShopOpen: widget.isShopOpen,
+                    onTap: () async {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      final result = await Navigator.pushNamed(
+                        context,
+                        ProductDetailsView.routeName,
+                        arguments: ProductDetailsRouteArguments.fromModels(
+                          product: product,
+                          primaryColor: widget.primaryColor,
+                          shopModel: widget.shopModel,
+                          initialQuantity: quantity,
+                          returnToCartTab: widget.onCartRequested != null,
+                        ),
+                      );
+                      if (!context.mounted) return;
+                      if (result == ProductDetailsRouteResult.openCart) {
+                        widget.onCartRequested?.call();
+                      }
+                      FocusManager.instance.primaryFocus?.unfocus();
+                    },
+                    onQuantityChanged:
+                        (quantity) => _setQuantity(product, index, quantity),
+                  );
+                },
               ),
-            );
-            if (!context.mounted) return;
-            if (result == ProductDetailsRouteResult.openCart) {
-              widget.onCartRequested?.call();
-            }
-            FocusManager.instance.primaryFocus?.unfocus();
-          },
-          onQuantityChanged:
-              (quantity) => _setQuantity(product, index, quantity),
-        );
-      },
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: widget.bottomPadding),
+                  child: PaginationFooter(
+                    status: widget.pagination,
+                    onRetry: cubit.retryLoadMore,
+                  ),
+                ),
+              ),
+            ],
+          ),
     );
   }
 }

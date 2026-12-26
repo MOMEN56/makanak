@@ -111,6 +111,7 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
                 index: _currentIndex,
                 children: [
                   ProductsView(
+                    isActive: _currentIndex == ShopNavigationView.homeTabIndex,
                     shopModel: widget.shopModel,
                     bottomContentPadding:
                         AppSpacing

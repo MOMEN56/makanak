@@ -3,7 +3,6 @@ import 'package:makanak/core/services/supabase_remote_data_source.dart';
 class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
   const ProductsRemoteDataSource(super.client);
 
-  static const int defaultFetchLimit = 30;
   static const String _productSelectColumns =
       'id, shop_id, name, description, image_url, price, in_stock, stock_quantity, is_visible';
 
@@ -18,7 +17,8 @@ class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
     String shopId, {
     String query = '',
     bool? priceAscending,
-    int limit = defaultFetchLimit,
+    required int offset,
+    required int limit,
   }) async {
     final normalizedQuery = query.trim();
     var request = client
@@ -34,10 +34,12 @@ class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
 
     final orderedRequest =
         priceAscending == null
-            ? request.order('name')
+            ? request.order('name', ascending: false)
             : request.order('price', ascending: priceAscending);
     final data = await guardedRequest(
-      () => orderedRequest.limit(limit),
+      () => orderedRequest
+          .order('id', ascending: true)
+          .range(offset, offset + limit - 1),
       operation: 'fetchVisibleProductsByShopId',
       log: true,
     );

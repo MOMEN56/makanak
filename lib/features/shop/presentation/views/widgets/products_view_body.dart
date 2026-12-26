@@ -33,12 +33,14 @@ class ProductsViewBody extends StatefulWidget {
     super.key,
     required this.shopModel,
     this.bottomContentPadding = 0,
+    this.isActive = true,
     this.onCartRequested,
     this.onFullScreenNetworkStateChanged,
   });
 
   final ShopModel shopModel;
   final double bottomContentPadding;
+  final bool isActive;
   final VoidCallback? onCartRequested;
   final ValueChanged<bool>? onFullScreenNetworkStateChanged;
 
@@ -355,6 +357,9 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
                             ) =>
                               ProductsList(
                                 products: products,
+                                isActive: widget.isActive,
+                                pagination: state.pagination,
+                                resetKey: (state.query, state.priceSort),
                                 primaryColor: shopPrimaryColor,
                                 resetSelectionSignal: _resetSelectionSignal,
                                 shopModel: widget.shopModel,
@@ -453,7 +458,8 @@ bool _shouldListenToProductsState(
 }
 
 bool _shouldRebuildProductsView(ProductsState previous, ProductsState current) {
-  if (_shouldRebuildProductsContent(previous, current)) {
+  if (previous.runtimeType != current.runtimeType ||
+      current is ProductsFailure) {
     return true;
   }
 
@@ -474,7 +480,9 @@ bool _shouldRebuildProductsContent(
 
   if (previous is ProductsSuccess && current is ProductsSuccess) {
     return previous.products != current.products ||
-        previous.query != current.query;
+        previous.query != current.query ||
+        previous.priceSort != current.priceSort ||
+        previous.pagination != current.pagination;
   }
 
   if (previous is ProductsFailure && current is ProductsFailure) {

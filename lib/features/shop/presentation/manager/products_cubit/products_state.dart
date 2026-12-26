@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:makanak/core/errors/failures.dart';
+import 'package:makanak/core/pagination/pagination_status.dart';
+
 import 'package:makanak/features/shop/data/models/product_model.dart';
 import 'package:makanak/features/shop/data/repos/products_repo.dart';
 
@@ -25,13 +27,29 @@ class ProductsSuccess extends ProductsState {
     this.products, {
     super.priceSort,
     this.query = '',
+    required this.pagination,
     this.refreshFailure,
     this.refreshFailureId = 0,
   });
 
   final List<ProductModel> products;
   final String query;
+  final PaginationStatus pagination;
   final Failure? refreshFailure;
+
+  ProductsSuccess copyWith({
+    List<ProductModel>? products,
+    PaginationStatus? pagination,
+    Failure? refreshFailure,
+    int? refreshFailureId,
+  }) => ProductsSuccess(
+    products ?? this.products,
+    query: query,
+    priceSort: priceSort,
+    pagination: pagination ?? this.pagination,
+    refreshFailure: refreshFailure,
+    refreshFailureId: refreshFailureId ?? this.refreshFailureId,
+  );
   final int refreshFailureId;
 
   bool get hasActiveSearch => query.trim().isNotEmpty;
@@ -41,6 +59,7 @@ class ProductsSuccess extends ProductsState {
     products,
     priceSort,
     query,
+    pagination,
     refreshFailure,
     refreshFailureId,
   ];
