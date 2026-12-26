@@ -10,6 +10,8 @@ import 'package:makanak/core/deep_linking/deep_link_service.dart';
 import 'package:makanak/core/deep_linking/install_referrer_service.dart';
 import 'package:makanak/core/deep_linking/pending_deep_link_manager.dart';
 import 'package:makanak/core/errors/failures.dart';
+import 'package:makanak/core/pagination/paginated_result.dart';
+
 import 'package:makanak/core/services/notification_service/push_notification_service.dart';
 import 'package:makanak/core/services/service_locator.dart';
 import 'package:makanak/core/utils/app_strings.dart';
@@ -62,9 +64,12 @@ class _Push extends Fake implements PushNotificationService {
 class _Shops extends Fake implements ShopsRepo {
   final opened = <String>[];
   @override
-  Future<Either<Failure, List<ShopModel>>> fetchShops({
+  Future<Either<Failure, PaginatedResult<ShopModel>>> fetchShops({
+    int offset = 0,
     String query = '',
-  }) async => right([]);
+  }) async => right(
+    PaginatedResult.fromRows(const [], pageSize: 1, map: ShopModel.fromJson),
+  );
   @override
   Future<Either<Failure, ShopModel?>> fetchShopById(String shopId) async {
     opened.add(shopId);
