@@ -125,6 +125,9 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
                     onBack: () => _selectTab(0),
                   ),
                   OrderHistoryView(
+                    isActive:
+                        _currentIndex ==
+                        ShopNavigationView.orderHistoryTabIndex,
                     onFullScreenNetworkStateChanged:
                         _handleOrderHistoryNoInternetStateChanged,
                   ),

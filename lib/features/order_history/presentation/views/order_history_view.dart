@@ -5,10 +5,15 @@ import 'package:makanak/features/order_history/presentation/manager/order_histor
 import 'package:makanak/features/order_history/presentation/views/widgets/order_history_view_body.dart';
 
 class OrderHistoryView extends StatelessWidget {
-  const OrderHistoryView({super.key, this.onFullScreenNetworkStateChanged});
+  const OrderHistoryView({
+    super.key,
+    this.isActive = true,
+    this.onFullScreenNetworkStateChanged,
+  });
 
   static const String routeName = 'order_history';
 
+  final bool isActive;
   final ValueChanged<bool>? onFullScreenNetworkStateChanged;
 
   @override
@@ -17,6 +22,7 @@ class OrderHistoryView extends StatelessWidget {
       create: (_) => getIt<OrderHistoryCubit>()..fetchOrders(),
       child: Scaffold(
         body: OrderHistoryViewBody(
+          isActive: isActive,
           onFullScreenNetworkStateChanged: onFullScreenNetworkStateChanged,
         ),
       ),

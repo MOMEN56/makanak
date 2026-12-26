@@ -1,4 +1,5 @@
-﻿import 'package:makanak/core/services/supabase_remote_data_source.dart';
+import 'package:makanak/core/pagination/pagination_cursor.dart';
+import 'package:makanak/core/services/supabase_remote_data_source.dart';
 
 class OrdersRemoteDataSource extends SupabaseRemoteDataSource {
   const OrdersRemoteDataSource(super.client);
@@ -64,8 +65,8 @@ class OrdersRemoteDataSource extends SupabaseRemoteDataSource {
       );
     }
 
-    final normalizedItems =
-        items.map((item) {
+    final normalizedItems = items
+        .map((item) {
           final productId = item['product_id'] ?? item['productId'];
           final quantity = item['quantity'];
 
@@ -84,7 +85,8 @@ class OrdersRemoteDataSource extends SupabaseRemoteDataSource {
             'product_id': productId.trim(),
             'quantity': quantity,
           };
-        }).toList(growable: false);
+        })
+        .toList(growable: false);
 
     await guardedRequest(
       () => client.rpc(
@@ -101,13 +103,20 @@ class OrdersRemoteDataSource extends SupabaseRemoteDataSource {
     );
   }
 
-  Future<List<Map<String, dynamic>>> fetchUserOrders() async {
+  Future<List<Map<String, dynamic>>> fetchUserOrders({
+    PaginationCursor? cursor,
+    required int limit,
+  }) async {
+    var query = client
+        .from('orders')
+        .select(_userOrderSelect)
+        .eq('user_id', requireAuthenticatedUserId());
+    if (cursor != null) query = query.or(cursor.olderThanFilter);
     final data = await guardedRequest(
-      () => client
-          .from('orders')
-          .select(_userOrderSelect)
-          .eq('user_id', requireAuthenticatedUserId())
-          .order('created_at', ascending: false),
+      () => query
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(limit),
       operation: 'fetchUserOrders',
       log: true,
     );
@@ -122,12 +131,13 @@ class OrdersRemoteDataSource extends SupabaseRemoteDataSource {
     }
 
     final data = await guardedRequest(
-      () => client
-          .from('orders')
-          .select(_userOrderSelect)
-          .eq('user_id', requireAuthenticatedUserId())
-          .eq('id', normalizedOrderId)
-          .maybeSingle(),
+      () =>
+          client
+              .from('orders')
+              .select(_userOrderSelect)
+              .eq('user_id', requireAuthenticatedUserId())
+              .eq('id', normalizedOrderId)
+              .maybeSingle(),
       operation: 'fetchUserOrderById',
       log: true,
     );

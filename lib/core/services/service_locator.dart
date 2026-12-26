@@ -160,7 +160,10 @@ void _registerOrdersFeature() {
   );
 
   getIt.registerFactory<OrderHistoryCubit>(
-    () => OrderHistoryCubit(getIt<OrderHistoryRepository>()),
+    () => OrderHistoryCubit(
+      getIt<OrderHistoryRepository>(),
+      getIt<SupabaseAuthService>(),
+    ),
   );
 
   getIt.registerFactory<OrderDetailsCubit>(
