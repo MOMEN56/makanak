@@ -29,7 +29,6 @@ abstract class NotificationsRepository {
   Future<PaginatedResult<AppNotificationModel>> fetchNotificationsPage({
     PaginationCursor? cursor,
   });
-  Future<List<AppNotificationModel>> fetchNotifications({int limit = 50});
   Future<void> markAsRead(String notificationId);
   Future<void> markAllAsRead();
   Future<void> dispose();

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:makanak/core/services/service_locator.dart';
+import 'package:makanak/features/notifications/presentation/manager/notifications_history_cubit/notifications_history_cubit.dart';
+
 import 'package:makanak/core/utils/app_colors.dart';
 import 'package:makanak/core/utils/app_text_styles.dart';
 import 'package:makanak/features/notifications/presentation/notifications_strings.dart';
@@ -46,8 +50,13 @@ class _NotificationsHistoryViewState extends State<NotificationsHistoryView> {
                   backgroundColor: AppColors.greyBackground,
                   surfaceTintColor: AppColors.greyBackground,
                 ),
-        body: NotificationsHistoryViewBody(
-          onFullScreenNetworkStateChanged: _handleFullScreenNetworkStateChanged,
+        body: BlocProvider(
+          create:
+              (_) => getIt<NotificationsHistoryCubit>()..fetchNotifications(),
+          child: NotificationsHistoryViewBody(
+            onFullScreenNetworkStateChanged:
+                _handleFullScreenNetworkStateChanged,
+          ),
         ),
       ),
     );

@@ -146,14 +146,6 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
   }
 
   @override
-  Future<List<AppNotificationModel>> fetchNotifications({
-    int limit = 50,
-  }) async {
-    final rows = await _rows(limit: limit);
-    return List.unmodifiable(rows.map(AppNotificationModel.fromJson));
-  }
-
-  @override
   Future<PaginatedResult<AppNotificationModel>> fetchNotificationsPage({
     PaginationCursor? cursor,
   }) async {
