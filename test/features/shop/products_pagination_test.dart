@@ -124,4 +124,45 @@ void main() {
       expect(remote.calls.last, ('a', 'two', null, 30, 31));
     },
   );
+
+  testWidgets(
+    'quantities survive pages, search, sort and refresh, then clear on shop change',
+    (tester) async {
+      await cubit.fetchProducts('a');
+      cubit.selectProduct(content().products.first, 2);
+      await cubit.loadMore();
+      cubit.selectProduct(content().products.last, 3);
+      cubit.searchProducts('a', 'test');
+      await tester.pump(const Duration(milliseconds: 400));
+      await cubit.changePriceSort('a', ProductPriceSort.lowToHigh);
+      await cubit.refresh();
+      expect(content().selectedProducts['a-59']?.quantity, 3);
+      cubit.searchProducts('a', '');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(content().selectedProducts['a-0']?.quantity, 2);
+      await cubit.fetchProducts('b');
+      expect(content().selectedProducts, isEmpty);
+    },
+  );
+  test(
+    'successful additions are never submitted twice on partial failure',
+    () async {
+      await cubit.fetchProducts('a');
+      for (final product in content().products.take(5)) {
+        cubit.selectProduct(product, 2);
+      }
+      final attempts = <String?>[];
+      await cubit.addSelectedProducts((p, q) async {
+        attempts.add(p.id);
+        return p.id != 'a-3';
+      });
+      expect(content().selectedProducts.keys, ['a-3', 'a-4']);
+      await cubit.addSelectedProducts((p, q) async {
+        attempts.add(p.id);
+        return true;
+      });
+      expect(attempts, ['a-0', 'a-1', 'a-2', 'a-3', 'a-3', 'a-4']);
+      expect(content().selectedProducts, isEmpty);
+    },
+  );
 }

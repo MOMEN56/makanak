@@ -2,7 +2,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:makanak/core/pagination/pagination_status.dart';
 import 'package:makanak/core/utils/bloc/safe_emit_mixin.dart';
 import 'package:makanak/core/utils/debouncer.dart';
+import 'package:makanak/features/shop/data/models/product_model.dart';
 import 'package:makanak/features/shop/data/repos/products_repo.dart';
+import 'package:makanak/features/shop/domain/entities/product_availability_extension.dart';
 import 'package:makanak/features/shop/presentation/manager/products_cubit/products_state.dart';
 
 class ProductsCubit extends Cubit<ProductsState>
@@ -19,6 +21,7 @@ class ProductsCubit extends Cubit<ProductsState>
 
   ProductPriceSort get appliedPriceSort =>
       _content?.priceSort ?? ProductPriceSort.none;
+  int _shopGeneration = 0;
   int _requestId = 0;
   int _refreshFailureId = 0;
   int _offset = 0;
@@ -30,6 +33,7 @@ class ProductsCubit extends Cubit<ProductsState>
 
   void _useShop(String shopId) {
     if (_shopId == shopId) return;
+    _shopGeneration++;
     _shopId = shopId;
     _searchDebouncer.cancel();
     _requestId++;
@@ -122,6 +126,9 @@ class ProductsCubit extends Cubit<ProductsState>
             page.mergeInto(const [], (item) => item.id),
             query: _pendingQuery,
             priceSort: _pendingPriceSort,
+            selectedProducts: _updatedSelection(current, page.items),
+            isAddingSelectedProducts:
+                current?.isAddingSelectedProducts ?? false,
             pagination: PaginationStatus(hasMore: page.hasMore),
           ),
         );
@@ -168,11 +175,78 @@ class ProductsCubit extends Cubit<ProductsState>
         safeEmit(
           latest.copyWith(
             products: page.mergeInto(latest.products, (item) => item.id),
+            selectedProducts: _updatedSelection(latest, page.items),
             pagination: PaginationStatus(hasMore: page.hasMore),
           ),
         );
       },
     );
+  }
+
+  Map<String, ProductSelection> _updatedSelection(
+    ProductsSuccess? current,
+    List<ProductModel> page,
+  ) {
+    if (current == null || current.selectedProducts.isEmpty) return const {};
+    final selected = Map.of(current.selectedProducts);
+    for (final product in page) {
+      final id = product.id;
+      final old = selected[id];
+      if (id != null && old != null) {
+        selected[id] = (product: product, quantity: old.quantity);
+      }
+    }
+    return Map.unmodifiable(selected);
+  }
+
+  void selectProduct(ProductModel product, int quantity) {
+    final current = _content;
+    final id = product.id;
+    if (current == null ||
+        current.isAddingSelectedProducts ||
+        product.shopId != _shopId ||
+        id == null ||
+        id.trim().isEmpty ||
+        quantity < 0) {
+      return;
+    }
+    final selected = Map.of(current.selectedProducts);
+    if (quantity == 0) {
+      selected.remove(id);
+    } else if (product.isAvailableForPurchase) {
+      selected[id] = (product: product, quantity: quantity);
+    }
+    safeEmit(current.copyWith(selectedProducts: Map.unmodifiable(selected)));
+  }
+
+  Future<void> addSelectedProducts(
+    Future<bool> Function(ProductModel, int) add,
+  ) async {
+    final current = _content;
+    if (isClosed ||
+        current == null ||
+        current.isAddingSelectedProducts ||
+        current.selectedProducts.isEmpty) {
+      return;
+    }
+    final shop = _shopGeneration;
+    safeEmit(current.copyWith(isAddingSelectedProducts: true));
+    try {
+      for (final entry in current.selectedProducts.entries) {
+        final added = await add(entry.value.product, entry.value.quantity);
+        if (isClosed || shop != _shopGeneration || !added) break;
+        // A later failure must leave only unprocessed selections for retry.
+        final latest = _content!;
+        final remaining = Map.of(latest.selectedProducts)..remove(entry.key);
+        safeEmit(
+          latest.copyWith(selectedProducts: Map.unmodifiable(remaining)),
+        );
+      }
+    } finally {
+      if (!isClosed && shop == _shopGeneration) {
+        safeEmit(_content!.copyWith(isAddingSelectedProducts: false));
+      }
+    }
   }
 
   @override

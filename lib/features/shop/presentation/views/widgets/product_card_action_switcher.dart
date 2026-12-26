@@ -46,7 +46,7 @@ class ProductCardActionSwitcher extends StatelessWidget {
               ? showQuantitySelector
                   ? QuantitySelector(
                     key: const ValueKey('quantity-selector'),
-                    initialQuantity: quantity,
+                    value: quantity,
                     minQuantity: 0,
                     color: primaryColor,
                     buttonSize: 28,

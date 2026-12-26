@@ -2,6 +2,8 @@ class AppStrings {
   const AppStrings._();
 
   // General App & Cart
+  static const removeSelection = 'إلغاء التحديد';
+  static const cartWriteFailed = 'تعذر حفظ المنتج في السلة. حاول مرة أخرى.';
   static const addToCartChecking = 'جاري التحقق...';
   static const appTitle = 'مكانك';
   static const cartTitle = 'سلة المشتريات';

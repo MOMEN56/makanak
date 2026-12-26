@@ -22,11 +22,15 @@ class ProductsLoading extends ProductsState {
   const ProductsLoading({super.priceSort});
 }
 
+typedef ProductSelection = ({ProductModel product, int quantity});
+
 class ProductsSuccess extends ProductsState {
   const ProductsSuccess(
     this.products, {
     super.priceSort,
     this.query = '',
+    this.selectedProducts = const {},
+    this.isAddingSelectedProducts = false,
     required this.pagination,
     this.refreshFailure,
     this.refreshFailureId = 0,
@@ -34,11 +38,15 @@ class ProductsSuccess extends ProductsState {
 
   final List<ProductModel> products;
   final String query;
+  final Map<String, ProductSelection> selectedProducts;
+  final bool isAddingSelectedProducts;
   final PaginationStatus pagination;
   final Failure? refreshFailure;
 
   ProductsSuccess copyWith({
     List<ProductModel>? products,
+    Map<String, ProductSelection>? selectedProducts,
+    bool? isAddingSelectedProducts,
     PaginationStatus? pagination,
     Failure? refreshFailure,
     int? refreshFailureId,
@@ -46,6 +54,9 @@ class ProductsSuccess extends ProductsState {
     products ?? this.products,
     query: query,
     priceSort: priceSort,
+    selectedProducts: selectedProducts ?? this.selectedProducts,
+    isAddingSelectedProducts:
+        isAddingSelectedProducts ?? this.isAddingSelectedProducts,
     pagination: pagination ?? this.pagination,
     refreshFailure: refreshFailure,
     refreshFailureId: refreshFailureId ?? this.refreshFailureId,
@@ -60,6 +71,8 @@ class ProductsSuccess extends ProductsState {
     priceSort,
     query,
     pagination,
+    selectedProducts,
+    isAddingSelectedProducts,
     refreshFailure,
     refreshFailureId,
   ];

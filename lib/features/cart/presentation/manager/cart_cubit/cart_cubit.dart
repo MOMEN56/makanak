@@ -16,12 +16,17 @@ class CartCubit extends Cubit<CartState> with SafeEmitMixin<CartState> {
     this._productsRepo,
     this._cartAvailabilityService, {
     required String userId,
+    Future<void> Function(String, CartLocalData) saveItem =
+        CartLocalStorage.saveItem,
   }) : _userId = userId,
+       _saveItem = saveItem,
        super(CartInitial());
 
   final ProductsRepo _productsRepo;
   final CartAvailabilityService _cartAvailabilityService;
   final String _userId;
+  final Future<void> Function(String, CartLocalData) _saveItem;
+  bool _saving = false;
   String? _lastRestoredShopId;
   bool _isInitialized = false;
 
@@ -58,57 +63,54 @@ class CartCubit extends Cubit<CartState> with SafeEmitMixin<CartState> {
     );
   }
 
-  void addProduct(CartViewArguments arguments) {
-    final incomingProduct = arguments.product;
-    if (incomingProduct == null || incomingProduct.isUnavailableForPurchase) {
-      return;
+  Future<AddProductToCartResult> _persistAddition(
+    ProductModel product,
+    int quantity,
+    int shippingPrice,
+  ) async {
+    if (_saving ||
+        isClosed ||
+        (_lastRestoredShopId != null &&
+            _lastRestoredShopId != product.shopId)) {
+      return _addProductFailure(
+        message: AppStrings.cartWriteFailed,
+        status: AddProductToCartStatus.verificationFailed,
+      );
     }
-
-    final incomingProductId = incomingProduct.id?.trim();
-    if (incomingProductId == null || incomingProductId.isEmpty) return;
-
-    final currentItems = List<CartLocalData>.of(state.items);
-    final existingIndex = currentItems.indexWhere(
-      (item) => item.product.id?.trim() == incomingProductId,
+    final previous =
+        state.items.where((item) => item.product.id == product.id).firstOrNull;
+    final updated = CartLocalData(
+      product: product,
+      quantity: (previous?.quantity ?? 0) + quantity,
+      shippingPrice: shippingPrice,
     );
-    final existingQuantity =
-        existingIndex == -1 ? 0 : currentItems[existingIndex].quantity;
-    final updatedQuantity = existingQuantity + arguments.quantity;
-    final safeQuantity = updatedQuantity < 1 ? 1 : updatedQuantity;
-    final updatedItem = CartLocalData(
-      product: incomingProduct,
-      quantity: safeQuantity,
-      shippingPrice: arguments.shippingPrice,
-    );
-
-    if (existingIndex == -1) {
-      currentItems.add(updatedItem);
-    } else {
-      currentItems[existingIndex] = updatedItem;
+    _saving = true;
+    try {
+      await _saveItem(_userId, updated);
+    } catch (_) {
+      return _addProductFailure(
+        message: AppStrings.cartWriteFailed,
+        status: AddProductToCartStatus.verificationFailed,
+      );
+    } finally {
+      _saving = false;
     }
-
-    safeEmit(
-      CartInitial(
-        items: currentItems,
-        shippingPrice: _shippingPriceFor(currentItems),
-      ),
-    );
-
-    unawaited(
-      CartLocalStorage.saveProduct(
-        userId: _userId,
-        product: incomingProduct,
-        quantity: safeQuantity,
-        shippingPrice: arguments.shippingPrice,
-      ),
-    );
+    if (!isClosed &&
+        (_lastRestoredShopId == null ||
+            _lastRestoredShopId == product.shopId)) {
+      final items = _mergeCartItems(state.items, [updated]);
+      safeEmit(
+        CartInitial(items: items, shippingPrice: _shippingPriceFor(items)),
+      );
+    }
+    return AddProductToCartResult.added(product);
   }
 
   Future<AddProductToCartResult> addProductSafely(
     CartViewArguments arguments,
   ) async {
     final incomingProduct = arguments.product;
-    if (incomingProduct == null) {
+    if (incomingProduct == null || arguments.quantity <= 0) {
       return _addProductFailure(
         message: AppStrings.invalidProduct,
         status: AddProductToCartStatus.invalidProduct,
@@ -141,17 +143,17 @@ class CartCubit extends Cubit<CartState> with SafeEmitMixin<CartState> {
       productId: productId,
     );
 
-    return result.fold(
-      (failure) => _addProductFailure(
+    return result.fold<Future<AddProductToCartResult>>(
+      (failure) async => _addProductFailure(
         message: failure.message,
         status: AddProductToCartStatus.verificationFailed,
       ),
-      (latestProduct) {
+      (latestProduct) async {
         final latestProductId = (latestProduct?.id ?? '').trim();
         final latestShopId = latestProduct?.shopId.trim() ?? '';
 
         if (latestProduct == null ||
-            latestProductId.isEmpty ||
+            latestProductId != productId ||
             latestShopId != normalizedShopId ||
             latestProduct.isHiddenFromCustomers) {
           return _addProductFailure(
@@ -167,13 +169,11 @@ class CartCubit extends Cubit<CartState> with SafeEmitMixin<CartState> {
           );
         }
 
-        addProduct(
-          arguments.copyWith(
-            product: latestProduct,
-            shippingPrice: shopValidation.shippingPrice,
-          ),
+        return _persistAddition(
+          latestProduct,
+          arguments.quantity,
+          shopValidation.shippingPrice,
         );
-        return AddProductToCartResult.added(latestProduct);
       },
     );
   }

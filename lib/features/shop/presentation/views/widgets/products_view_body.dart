@@ -10,9 +10,7 @@ import 'package:makanak/core/utils/app_colors.dart';
 import 'package:makanak/core/utils/app_spacing.dart';
 import 'package:makanak/core/utils/app_strings.dart';
 import 'package:makanak/core/utils/app_text_styles.dart';
-import 'package:makanak/features/shop/data/models/product_model.dart';
 import 'package:makanak/features/shop/data/repos/products_repo.dart';
-import 'package:makanak/features/shop/domain/entities/product_availability_extension.dart';
 import 'package:makanak/features/shop/presentation/actions/add_product_to_cart_action.dart';
 import 'package:makanak/features/shop/presentation/manager/products_cubit/products_cubit.dart';
 import 'package:makanak/features/shop/presentation/manager/products_cubit/products_state.dart';
@@ -52,10 +50,7 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
   static const double _floatingButtonHeight = 52;
   static const double _floatingButtonTopGap = 16;
 
-  final Map<String, _SelectedCartProduct> _selectedProducts = {};
   final TextEditingController _searchController = TextEditingController();
-  int _resetSelectionSignal = 0;
-  bool _isAddingSelectedProducts = false;
 
   double get _floatingButtonBottomOffset =>
       AppSpacing.buttonBottomGap + widget.bottomContentPadding;
@@ -86,104 +81,20 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
     );
   }
 
-  void _onProductSelected(ProductModel product, int quantity) {
-    final productKey = _productKey(product);
-    setState(() {
-      if (quantity < 1) {
-        _selectedProducts.remove(productKey);
-        return;
-      }
-
-      _selectedProducts[productKey] = _SelectedCartProduct(
+  Future<void> _addSelectedProductsToCart() {
+    final cubit = context.read<ProductsCubit>();
+    return cubit.addSelectedProducts((product, quantity) async {
+      if (!mounted || _isShopClosed) return false;
+      final result = await AddProductToCartAction.run(
+        context: context,
         product: product,
         quantity: quantity,
+        primaryColor: AppColors.primaryColor,
+        shopModel: widget.shopModel,
+        onRemoveUnavailable: () => cubit.selectProduct(product, 0),
       );
+      return result.wasAdded;
     });
-  }
-
-  void _syncSelectedProductsWithCatalog(List<ProductModel> products) {
-    final availableProductsByKey = <String, ProductModel>{
-      for (final product in products)
-        if (!product.isHiddenFromCustomers && product.isAvailableForPurchase)
-          _productKey(product): product,
-    };
-    final updatedSelections = <String, _SelectedCartProduct>{};
-
-    for (final entry in _selectedProducts.entries) {
-      final latestProduct = availableProductsByKey[entry.key];
-      if (latestProduct == null) continue;
-
-      updatedSelections[entry.key] = _SelectedCartProduct(
-        product: latestProduct,
-        quantity: entry.value.quantity,
-      );
-    }
-
-    if (_hasSameSelectedProducts(updatedSelections)) return;
-
-    setState(() {
-      _selectedProducts
-        ..clear()
-        ..addAll(updatedSelections);
-    });
-  }
-
-  bool _hasSameSelectedProducts(
-    Map<String, _SelectedCartProduct> updatedSelections,
-  ) {
-    if (updatedSelections.length != _selectedProducts.length) {
-      return false;
-    }
-
-    for (final entry in updatedSelections.entries) {
-      final currentSelection = _selectedProducts[entry.key];
-      if (currentSelection == null) return false;
-      if (currentSelection.quantity != entry.value.quantity) return false;
-      if (currentSelection.product != entry.value.product) return false;
-    }
-
-    return true;
-  }
-
-  Future<void> _addSelectedProductsToCart() async {
-    if (_selectedProducts.isEmpty ||
-        _isAddingSelectedProducts ||
-        _isShopClosed) {
-      return;
-    }
-
-    final selectedProducts = _selectedProducts.values.toList(growable: false);
-    setState(() => _isAddingSelectedProducts = true);
-
-    var shouldResetSelection = true;
-    try {
-      for (final item in selectedProducts) {
-        final result = await AddProductToCartAction.run(
-          context: context,
-          product: item.product,
-          primaryColor: AppColors.primaryColor,
-          shopModel: widget.shopModel,
-          quantity: item.quantity,
-        );
-        if (!result.wasAdded) {
-          shouldResetSelection = false;
-          break;
-        }
-      }
-
-      if (!mounted) return;
-      setState(() {
-        if (shouldResetSelection) {
-          _selectedProducts.clear();
-          _resetSelectionSignal++;
-        }
-        _isAddingSelectedProducts = false;
-      });
-    } finally {
-      if (mounted && _isAddingSelectedProducts) {
-        setState(() => _isAddingSelectedProducts = false);
-      }
-    }
   }
 
   void _restoreSearchText(String query) {
@@ -211,17 +122,9 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
     );
   }
 
-  String _productKey(ProductModel product) {
-    return product.id ?? '${product.shopId}-${product.name}';
-  }
-
   @override
   Widget build(BuildContext context) {
     const shopPrimaryColor = AppColors.primaryColor;
-    final hasSelectedProducts = _selectedProducts.isNotEmpty;
-    final isAddToCartEnabled =
-        hasSelectedProducts && !_isAddingSelectedProducts && !_isShopClosed;
-
     return BlocConsumer<ProductsCubit, ProductsState>(
       listenWhen: _shouldListenToProductsState,
       listener: (context, state) {
@@ -233,7 +136,6 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
           return;
         }
 
-        _syncSelectedProductsWithCatalog(state.products);
         final refreshFailure = state.refreshFailure;
         if (refreshFailure != null) {
           _restoreSearchText(context.read<ProductsCubit>().appliedQuery);
@@ -361,14 +263,12 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
                                 pagination: state.pagination,
                                 resetKey: (state.query, state.priceSort),
                                 primaryColor: shopPrimaryColor,
-                                resetSelectionSignal: _resetSelectionSignal,
                                 shopModel: widget.shopModel,
                                 isShopOpen: widget.shopModel.isOpen,
                                 emptyMessage:
                                     hasActiveSearch
                                         ? AppStrings.productsEmptySearch
                                         : AppEmptyStateStrings.productsEmpty,
-                                onProductSelected: _onProductSelected,
                                 onCartRequested: widget.onCartRequested,
                                 bottomPadding: _productsBottomPadding,
                               ),
@@ -383,24 +283,41 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
                   start: 0,
                   end: 0,
                   bottom: _floatingButtonBottomOffset,
-                  child: CustomButton(
-                    hint:
-                        _isAddingSelectedProducts
-                            ? AppStrings.addToCartChecking
-                            : _isShopClosed
-                            ? AppStrings.shopClosedNow
-                            : AppStrings.addToCart,
-                    onTap:
-                        isAddToCartEnabled
-                            ? () => unawaited(_addSelectedProductsToCart())
-                            : null,
-                    preventRapidTaps: true,
-                    hasShadowEffect: isAddToCartEnabled,
-                    color:
-                        isAddToCartEnabled
-                            ? shopPrimaryColor
-                            : AppColors.searchFieldGrey,
-                  ),
+                  child:
+                      BlocSelector<ProductsCubit, ProductsState, (bool, bool)>(
+                        selector:
+                            (state) =>
+                                state is ProductsSuccess
+                                    ? (
+                                      state.selectedProducts.isNotEmpty,
+                                      state.isAddingSelectedProducts,
+                                    )
+                                    : (false, false),
+                        builder: (context, selection) {
+                          final (hasSelection, adding) = selection;
+                          final isAddToCartEnabled =
+                              hasSelection && !adding && !_isShopClosed;
+                          return CustomButton(
+                            hint:
+                                adding
+                                    ? AppStrings.addToCartChecking
+                                    : _isShopClosed
+                                    ? AppStrings.shopClosedNow
+                                    : AppStrings.addToCart,
+                            onTap:
+                                isAddToCartEnabled
+                                    ? () =>
+                                        unawaited(_addSelectedProductsToCart())
+                                    : null,
+                            preventRapidTaps: true,
+                            hasShadowEffect: isAddToCartEnabled,
+                            color:
+                                isAddToCartEnabled
+                                    ? shopPrimaryColor
+                                    : AppColors.searchFieldGrey,
+                          );
+                        },
+                      ),
                 ),
               ],
             ),
@@ -409,13 +326,6 @@ class _ProductsViewBodyState extends State<ProductsViewBody> {
       },
     );
   }
-}
-
-class _SelectedCartProduct {
-  const _SelectedCartProduct({required this.product, required this.quantity});
-
-  final ProductModel product;
-  final int quantity;
 }
 
 bool _isFullScreenNetworkFailure(ProductsState state) {
@@ -453,8 +363,7 @@ bool _shouldListenToProductsState(
     return true;
   }
 
-  return previous.products != current.products ||
-      _didRefreshFailureChange(previous, current);
+  return _didRefreshFailureChange(previous, current);
 }
 
 bool _shouldRebuildProductsView(ProductsState previous, ProductsState current) {
