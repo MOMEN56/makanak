@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +34,26 @@ class _Products extends Fake implements ProductsRepo {
 }
 
 class _Availability extends Fake implements CartAvailabilityService {
+  @override
+  String? resolveShopId({required List<CartLocalData> items, String? shopId}) =>
+      shopId;
+
+  final pendingSync = Completer<void>();
+
+  @override
+  Future<CartAvailabilitySyncResult> syncItems({
+    required List<CartLocalData> sourceItems,
+    String? shopId,
+  }) async {
+    await pendingSync.future;
+    return CartAvailabilitySyncResult(
+      shopId: shopId,
+      availableItems: sourceItems,
+      removedItems: const [],
+      didFetchLatestProducts: true,
+    );
+  }
+
   @override
   Future<CartShopValidationResult> validateShop(
     String shopId, {
@@ -80,6 +102,32 @@ void main() {
       expect((await add(1)).wasAdded, isFalse);
       expect(cubit.state.itemCount, 5);
       expect(repo.calls, 4);
+    },
+  );
+  test(
+    'a late availability response cannot undo a confirmed addition',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final availability = _Availability();
+      final cubit = CartCubit(_Products(), availability, userId: 'user');
+      addTearDown(cubit.close);
+      Future<AddProductToCartResult> add() => cubit.addProductSafely(
+        CartViewArguments(
+          product: product,
+          quantity: 1,
+          primaryColor: Colors.blue,
+        ),
+      );
+      expect((await add()).wasAdded, isTrue);
+      final refresh = cubit.refreshCartAvailability(shopId: 'a');
+      expect((await add()).wasAdded, isTrue);
+      availability.pendingSync.complete();
+      await refresh;
+      expect(cubit.state.itemCount, 2);
+      expect(
+        (await CartLocalStorage.loadProducts(userId: 'user')).single.quantity,
+        2,
+      );
     },
   );
 }

@@ -51,16 +51,28 @@ class CartCubit extends Cubit<CartState> with SafeEmitMixin<CartState> {
 
   Future<void> refreshCartAvailability({String? shopId}) async {
     final normalizedShopId = shopId?.trim();
+    final snapshot = state;
     final syncResult = await _cartAvailabilityService.syncItems(
-      sourceItems: _cartItemsForShop(state.items, normalizedShopId),
+      sourceItems: _cartItemsForShop(snapshot.items, normalizedShopId),
       shopId: normalizedShopId,
     );
-    if (!syncResult.didFetchLatestProducts) return;
+    // A refresh started before an addition must not overwrite the saved quantity.
+    if (!syncResult.didFetchLatestProducts ||
+        isClosed ||
+        _saving ||
+        !identical(state, snapshot)) {
+      return;
+    }
 
-    await applySyncedItems(
-      items: syncResult.availableItems,
-      shopId: syncResult.shopId,
-    );
+    _saving = true;
+    try {
+      await applySyncedItems(
+        items: syncResult.availableItems,
+        shopId: syncResult.shopId,
+      );
+    } finally {
+      _saving = false;
+    }
   }
 
   Future<AddProductToCartResult> _persistAddition(

@@ -25,10 +25,12 @@ class OrderHistoryViewBody extends StatelessWidget {
   const OrderHistoryViewBody({
     super.key,
     this.isActive = true,
+    this.bottomContentPadding = 0,
     this.onFullScreenNetworkStateChanged,
   });
 
   final bool isActive;
+  final double bottomContentPadding;
   final ValueChanged<bool>? onFullScreenNetworkStateChanged;
 
   @override
@@ -134,12 +136,17 @@ class OrderHistoryViewBody extends StatelessWidget {
 
                               if (index == orders.length + 1 &&
                                   state is OrderHistorySuccess) {
-                                return PaginationFooter(
-                                  status: state.pagination,
-                                  onRetry:
-                                      context
-                                          .read<OrderHistoryCubit>()
-                                          .retryLoadMore,
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: bottomContentPadding,
+                                  ),
+                                  child: PaginationFooter(
+                                    status: state.pagination,
+                                    onRetry:
+                                        context
+                                            .read<OrderHistoryCubit>()
+                                            .retryLoadMore,
+                                  ),
                                 );
                               }
                               final order = orders[index - 1];

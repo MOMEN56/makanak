@@ -125,6 +125,9 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
                     onBack: () => _selectTab(0),
                   ),
                   OrderHistoryView(
+                    bottomContentPadding:
+                        AppSpacing
+                            .buttonBottomExtraGapWithLiquidGlassNavigation,
                     isActive:
                         _currentIndex ==
                         ShopNavigationView.orderHistoryTabIndex,

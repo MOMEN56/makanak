@@ -1,5 +1,11 @@
 import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:makanak/features/shop/presentation/views/widgets/products_view_body.dart';
+import 'package:makanak/features/shop/presentation/views/widgets/add_button.dart';
+import 'package:makanak/features/shops/data/models/shop_model.dart';
+import 'package:makanak/shared/widgets/quantity_selector.dart';
 import 'package:makanak/features/shop/data/data_sources/products_remote_data_source.dart';
 import 'package:makanak/features/shop/data/repos/products_repo.dart';
 import 'package:makanak/features/shop/data/repos/products_repo_impl.dart';
@@ -163,6 +169,75 @@ void main() {
       });
       expect(attempts, ['a-0', 'a-1', 'a-2', 'a-3', 'a-3', 'a-4']);
       expect(content().selectedProducts, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'RTL grid keeps selection and scroll position and only pages on an active tab',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await cubit.fetchProducts('a');
+      Widget view(bool active) => MaterialApp(
+        home: Scaffold(
+          body: Directionality(
+            textDirection: TextDirection.rtl,
+            child: BlocProvider.value(
+              value: cubit,
+              child: ProductsViewBody(
+                isActive: active,
+                shopModel: const ShopModel(
+                  id: 'a',
+                  name: 'Shop',
+                  category: 'Test',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(view(false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AddButton).first);
+      await tester.pumpAndSettle();
+      expect(content().selectedProducts['a-0']?.quantity, 1);
+      final controller =
+          tester
+              .widget<CustomScrollView>(find.byType(CustomScrollView))
+              .controller!;
+      final end = controller.position.maxScrollExtent;
+      controller.jumpTo(end);
+      await tester.pumpAndSettle();
+      expect(remote.calls, hasLength(1));
+      await tester.pumpWidget(view(true));
+      await tester.pumpAndSettle();
+      expect(content().products, hasLength(60));
+      expect(controller.offset, closeTo(end, 1));
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<QuantitySelector>(find.byType(QuantitySelector)).value,
+        1,
+      );
+      controller.jumpTo(600);
+      await cubit.changePriceSort('a', ProductPriceSort.highToLow);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'disposing ignores in-flight page and cancels debounced search',
+    () async {
+      await cubit.fetchProducts('a');
+      final hold = remote.wait = Completer<void>();
+      final old = cubit.loadMore();
+      cubit.searchProducts('a', 'later');
+      await cubit.close();
+      hold.complete();
+      await old;
+      expect(remote.calls, hasLength(2));
     },
   );
 }

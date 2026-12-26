@@ -8,12 +8,14 @@ class OrderHistoryView extends StatelessWidget {
   const OrderHistoryView({
     super.key,
     this.isActive = true,
+    this.bottomContentPadding = 0,
     this.onFullScreenNetworkStateChanged,
   });
 
   static const String routeName = 'order_history';
 
   final bool isActive;
+  final double bottomContentPadding;
   final ValueChanged<bool>? onFullScreenNetworkStateChanged;
 
   @override
@@ -23,6 +25,7 @@ class OrderHistoryView extends StatelessWidget {
       child: Scaffold(
         body: OrderHistoryViewBody(
           isActive: isActive,
+          bottomContentPadding: bottomContentPadding,
           onFullScreenNetworkStateChanged: onFullScreenNetworkStateChanged,
         ),
       ),

@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:makanak/core/utils/app_spacing.dart';
+import 'package:makanak/core/utils/app_strings.dart';
+import 'package:makanak/features/order_history/presentation/views/widgets/order_history_view_body.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makanak/core/pagination/pagination_cursor.dart';
 import 'package:makanak/core/services/supabase_auth_service.dart';
@@ -38,51 +43,99 @@ class _Orders extends Fake implements OrdersRemoteDataSource {
 }
 
 void main() {
-  late _Auth auth;
-  late _Orders remote;
-  late OrderHistoryCubit cubit;
-  OrderHistorySuccess content() => cubit.state as OrderHistorySuccess;
-  setUp(() {
-    auth = _Auth();
-    remote = _Orders();
-    cubit = OrderHistoryCubit(OrderHistoryRepositoryImpl(remote), auth);
-    addTearDown(auth.changes.close);
-    addTearDown(cubit.close);
-  });
-  test(
-    'timestamp ties, failed cursor validation, retry and last page',
-    () async {
+  group('OrderHistoryCubit', () {
+    late _Auth auth;
+    late _Orders remote;
+    late OrderHistoryCubit cubit;
+    OrderHistorySuccess content() => cubit.state as OrderHistorySuccess;
+    setUp(() {
+      auth = _Auth();
+      remote = _Orders();
+      cubit = OrderHistoryCubit(OrderHistoryRepositoryImpl(remote), auth);
+      addTearDown(auth.changes.close);
+      addTearDown(cubit.close);
+    });
+    test(
+      'timestamp ties, failed cursor validation, retry and last page',
+      () async {
+        await cubit.fetchOrders();
+        expect(content().orders, hasLength(20));
+        remote.corrupt = true;
+        await cubit.loadMore();
+        expect(content().pagination.loadMoreFailure, isNotNull);
+        expect(remote.calls.last?.id, recordId(22));
+        remote.corrupt = false;
+        await cubit.retryLoadMore();
+        expect(remote.calls.last, remote.calls[1]);
+        await cubit.loadMore();
+        expect(
+          content().orders.map((e) => e.id),
+          List.generate(41, (i) => recordId(41 - i)),
+        );
+        expect(content().pagination.hasMore, isFalse);
+      },
+    );
+    test('refresh invalidates append, logout invalidates refresh', () async {
       await cubit.fetchOrders();
+      final hold = remote.wait = Completer<void>();
+      final stale = cubit.loadMore();
+      await cubit.refresh();
+      hold.complete();
+      await stale;
       expect(content().orders, hasLength(20));
-      remote.corrupt = true;
-      await cubit.loadMore();
-      expect(content().pagination.loadMoreFailure, isNotNull);
-      expect(remote.calls.last?.id, recordId(22));
-      remote.corrupt = false;
-      await cubit.retryLoadMore();
-      expect(remote.calls.last, remote.calls[1]);
-      await cubit.loadMore();
-      expect(
-        content().orders.map((e) => e.id),
-        List.generate(41, (i) => recordId(41 - i)),
+      final pending = remote.wait = Completer<void>();
+      final old = cubit.refresh();
+      auth.currentSession = null;
+      auth.changes.add(const AuthState(AuthChangeEvent.signedOut, null));
+      pending.complete();
+      await old;
+      expect(cubit.state, isA<OrderHistoryInitial>());
+    });
+  });
+  testWidgets(
+    'order retry stays above the navigation bar and waits for an active tab',
+    (tester) async {
+      final auth = _Auth();
+      final remote = _Orders();
+      final cubit = OrderHistoryCubit(OrderHistoryRepositoryImpl(remote), auth);
+      addTearDown(auth.changes.close);
+      addTearDown(cubit.close);
+      await cubit.fetchOrders();
+      const inset = AppSpacing.buttonBottomExtraGapWithLiquidGlassNavigation;
+      Widget screen(bool active) => MaterialApp(
+        home: Scaffold(
+          body: BlocProvider.value(
+            value: cubit,
+            child: OrderHistoryViewBody(
+              isActive: active,
+              bottomContentPadding: inset,
+            ),
+          ),
+        ),
       );
-      expect(content().pagination.hasMore, isFalse);
+      await tester.pumpWidget(screen(false));
+      await tester.pumpAndSettle();
+      final controller =
+          tester.widget<ListView>(find.byType(ListView)).controller!;
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(remote.calls, hasLength(1));
+      remote.corrupt = true;
+      await tester.pumpWidget(screen(true));
+      await tester.pumpAndSettle();
+      expect(remote.calls, hasLength(2));
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final retry = find.text(AppStrings.retry);
+      expect(
+        tester.getBottomLeft(retry).dy,
+        lessThan(controller.position.viewportDimension - inset),
+      );
+      remote.corrupt = false;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect((cubit.state as OrderHistorySuccess).orders, hasLength(40));
+      expect(remote.calls.last, remote.calls[1]);
     },
   );
-  test('refresh invalidates append, logout invalidates refresh', () async {
-    await cubit.fetchOrders();
-    final hold = remote.wait = Completer<void>();
-    final stale = cubit.loadMore();
-    await cubit.refresh();
-    hold.complete();
-    await stale;
-    expect(content().orders, hasLength(20));
-    final pending = remote.wait = Completer<void>();
-    final old = cubit.refresh();
-    auth.currentSession = null;
-    auth.changes.add(const AuthState(AuthChangeEvent.signedOut, null));
-    pending.complete();
-    await old;
-    expect(cubit.state, isA<OrderHistoryInitial>());
-  });
 }
