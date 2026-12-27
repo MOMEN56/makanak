@@ -111,6 +111,7 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
                 index: _currentIndex,
                 children: [
                   ProductsView(
+                    isActive: _currentIndex == ShopNavigationView.homeTabIndex,
                     shopModel: widget.shopModel,
                     bottomContentPadding:
                         AppSpacing
@@ -124,6 +125,12 @@ class _ShopNavigationViewState extends State<ShopNavigationView> {
                     onBack: () => _selectTab(0),
                   ),
                   OrderHistoryView(
+                    bottomContentPadding:
+                        AppSpacing
+                            .buttonBottomExtraGapWithLiquidGlassNavigation,
+                    isActive:
+                        _currentIndex ==
+                        ShopNavigationView.orderHistoryTabIndex,
                     onFullScreenNetworkStateChanged:
                         _handleOrderHistoryNoInternetStateChanged,
                   ),

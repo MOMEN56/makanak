@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:gap/gap.dart';
+import 'package:makanak/shared/widgets/pagination_footer.dart';
+import 'package:makanak/shared/widgets/pagination_listener.dart';
 import 'package:makanak/core/helpers/bloc_state_change_helpers.dart';
 import 'package:makanak/core/routing/app_route_arguments.dart';
 import 'package:makanak/core/utils/app_colors.dart';
@@ -20,8 +22,15 @@ import 'package:makanak/shared/views/no_internet_view.dart';
 import 'package:makanak/shared/widgets/state_message.dart';
 
 class OrderHistoryViewBody extends StatelessWidget {
-  const OrderHistoryViewBody({super.key, this.onFullScreenNetworkStateChanged});
+  const OrderHistoryViewBody({
+    super.key,
+    this.isActive = true,
+    this.bottomContentPadding = 0,
+    this.onFullScreenNetworkStateChanged,
+  });
 
+  final bool isActive;
+  final double bottomContentPadding;
   final ValueChanged<bool>? onFullScreenNetworkStateChanged;
 
   @override
@@ -75,7 +84,7 @@ class OrderHistoryViewBody extends StatelessWidget {
         return SafeArea(
           child: RefreshIndicator.adaptive(
             color: AppColors.primaryColor,
-            onRefresh: context.read<OrderHistoryCubit>().fetchOrders,
+            onRefresh: context.read<OrderHistoryCubit>().refresh,
             child:
                 orders.isEmpty
                     ? ListView(
@@ -93,35 +102,68 @@ class OrderHistoryViewBody extends StatelessWidget {
                         Gap(12),
                       ],
                     )
-                    : ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: AppResponsive.all(
-                        context,
-                        AppSpacing.screenEdge,
-                      ),
-                      itemCount: orders.length + 1,
-                      separatorBuilder: (_, index) => Gap(index == 0 ? 14 : 10),
-                      itemBuilder: (context, index) {
-                        if (index == 0) {
-                          return const _OrderHistoryTitle();
-                        }
+                    : PaginationListener(
+                      enabled:
+                          isActive &&
+                          state is OrderHistorySuccess &&
+                          state.pagination.canLoadMore,
+                      onLoadMore: context.read<OrderHistoryCubit>().loadMore,
+                      builder:
+                          (controller) => ListView.separated(
+                            controller: controller,
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            padding: AppResponsive.all(
+                              context,
+                              AppSpacing.screenEdge,
+                            ),
+                            itemCount:
+                                orders.length +
+                                1 +
+                                (state is OrderHistorySuccess &&
+                                        (state.pagination.isLoadingMore ||
+                                            state.pagination.loadMoreFailure !=
+                                                null)
+                                    ? 1
+                                    : 0),
+                            separatorBuilder:
+                                (_, index) => Gap(index == 0 ? 14 : 10),
+                            itemBuilder: (context, index) {
+                              if (index == 0) {
+                                return const _OrderHistoryTitle();
+                              }
 
-                        final order = orders[index - 1];
+                              if (index == orders.length + 1 &&
+                                  state is OrderHistorySuccess) {
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: bottomContentPadding,
+                                  ),
+                                  child: PaginationFooter(
+                                    status: state.pagination,
+                                    onRetry:
+                                        context
+                                            .read<OrderHistoryCubit>()
+                                            .retryLoadMore,
+                                  ),
+                                );
+                              }
+                              final order = orders[index - 1];
 
-                        return OrderHistoryCard(
-                          order: order,
-                          onTap:
-                              () => Navigator.pushNamed(
-                                context,
-                                OrderDetailsView.routeName,
-                                arguments: OrderDetailsRouteArguments(
-                                  orderId: order.id,
-                                ),
-                              ),
-                        );
-                      },
+                              return OrderHistoryCard(
+                                order: order,
+                                onTap:
+                                    () => Navigator.pushNamed(
+                                      context,
+                                      OrderDetailsView.routeName,
+                                      arguments: OrderDetailsRouteArguments(
+                                        orderId: order.id,
+                                      ),
+                                    ),
+                              );
+                            },
+                          ),
                     ),
           ),
         );
@@ -185,7 +227,8 @@ bool _shouldRebuildOrderHistoryView(
   }
 
   if (previous is OrderHistorySuccess && current is OrderHistorySuccess) {
-    return previous.orders != current.orders;
+    return previous.orders != current.orders ||
+        previous.pagination != current.pagination;
   }
 
   if (previous is OrderHistoryFailure && current is OrderHistoryFailure) {

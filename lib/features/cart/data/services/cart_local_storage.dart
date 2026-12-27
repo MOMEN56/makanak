@@ -12,47 +12,31 @@ class CartLocalStorage {
 
   static Future<void> _operationQueue = Future.value();
 
-  static Future<void> saveProduct({
-    required String userId,
-    required ProductModel product,
-    required int quantity,
-    required int shippingPrice,
-  }) {
-    return addProduct(
-      userId: userId,
-      product: product,
-      quantity: quantity,
-      shippingPrice: shippingPrice,
-    );
-  }
-
-  static Future<void> addProduct({
-    required String userId,
-    required ProductModel product,
-    required int quantity,
-    required int shippingPrice,
-  }) {
+  static Future<void> saveItem(String userId, CartLocalData item) {
     return _runQueued(() async {
       final prefs = await SharedPreferences.getInstance();
       await _removeLegacyCart(prefs);
 
       final cart = await _readCart(prefs, userId);
       final existingIndex = cart.indexWhere(
-        (item) => item.product.id == product.id,
+        (entry) => entry.product.id == item.product.id,
       );
-      final item = CartLocalData(
-        product: product,
-        quantity: _safeQuantity(quantity),
-        shippingPrice: shippingPrice,
-      );
-
       if (existingIndex == -1) {
         cart.add(item);
       } else {
         cart[existingIndex] = item;
       }
 
-      await _writeCart(prefs, userId, cart);
+      try {
+        final data = cart.map((entry) => entry.toJson()).toList();
+        if (!await prefs.setString(_cartKeyForUser(userId), jsonEncode(data))) {
+          throw StateError('Cart write failed');
+        }
+      } catch (_) {
+        // SharedPreferences updates its memory cache before the platform confirms a write.
+        await prefs.reload();
+        rethrow;
+      }
     });
   }
 

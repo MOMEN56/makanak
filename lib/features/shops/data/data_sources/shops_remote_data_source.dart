@@ -3,11 +3,10 @@ import 'package:makanak/core/services/supabase_remote_data_source.dart';
 class ShopsRemoteDataSource extends SupabaseRemoteDataSource {
   const ShopsRemoteDataSource(super.client);
 
-  static const int defaultFetchLimit = 30;
-
   Future<List<Map<String, dynamic>>> fetchVisibleActiveShops({
     String query = '',
-    int limit = defaultFetchLimit,
+    required int offset,
+    required int limit,
   }) async {
     final normalizedQuery = query.trim();
     var request = client
@@ -21,7 +20,10 @@ class ShopsRemoteDataSource extends SupabaseRemoteDataSource {
     }
 
     final data = await guardedRequest(
-      () => request.order('name').limit(limit),
+      () => request
+          .order('name', ascending: false)
+          .order('id', ascending: true)
+          .range(offset, offset + limit - 1),
       operation: 'fetchVisibleActiveShops',
     );
     return List<Map<String, dynamic>>.from(data);

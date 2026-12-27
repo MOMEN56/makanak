@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:makanak/core/utils/app_colors.dart';
+import 'package:makanak/core/utils/app_strings.dart';
 import 'package:makanak/features/cart/data/models/cart_view_arguments.dart';
 import 'package:makanak/features/cart/presentation/manager/cart_cubit/cart_cubit.dart';
 import 'package:makanak/features/shop/data/models/product_model.dart';
@@ -15,6 +16,7 @@ class AddProductToCartAction {
     required int quantity,
     required Color primaryColor,
     ShopModel? shopModel,
+    VoidCallback? onRemoveUnavailable,
   }) async {
     final result = await context.read<CartCubit>().addProductSafely(
       CartViewArguments(
@@ -31,6 +33,15 @@ class AddProductToCartAction {
         ..showSnackBar(
           SnackBar(
             behavior: SnackBarBehavior.floating,
+            action:
+                onRemoveUnavailable != null &&
+                        (result.status == AddProductToCartStatus.unavailable ||
+                            result.status == AddProductToCartStatus.outOfStock)
+                    ? SnackBarAction(
+                      label: AppStrings.removeSelection,
+                      onPressed: onRemoveUnavailable,
+                    )
+                    : null,
             backgroundColor: const Color(0xffD85B5B),
             margin: const EdgeInsets.all(16),
             shape: RoundedRectangleBorder(

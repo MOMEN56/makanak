@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
-import 'package:makanak/core/errors/database_exception.dart';
-import 'package:makanak/core/errors/failure_mapper.dart';
 import 'package:makanak/core/errors/failures.dart';
 import 'package:makanak/core/services/service_locator.dart';
 import 'package:makanak/core/services/services.dart';
@@ -11,13 +9,18 @@ import 'package:makanak/core/utils/app_responsive.dart';
 import 'package:makanak/core/utils/app_spacing.dart';
 import 'package:makanak/core/utils/app_strings.dart';
 import 'package:makanak/features/notifications/data/models/app_notification_model.dart';
-import 'package:makanak/features/notifications/data/repos/notifications_repository.dart';
 import 'package:makanak/features/notifications/presentation/notifications_strings.dart';
 import 'package:makanak/features/notifications/presentation/widgets/notification_list_item.dart';
 import 'package:makanak/shared/widgets/app_snack_bar.dart';
 import 'package:makanak/shared/widgets/custom_loading_indicator.dart';
 import 'package:makanak/shared/views/no_internet_view.dart';
 import 'package:makanak/shared/widgets/state_message.dart';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:makanak/shared/widgets/pagination_footer.dart';
+import 'package:makanak/shared/widgets/pagination_listener.dart';
+import 'package:makanak/features/notifications/presentation/manager/notifications_history_cubit/notifications_history_cubit.dart';
+import 'package:makanak/features/notifications/presentation/manager/notifications_history_cubit/notifications_history_state.dart';
 
 class NotificationsHistoryViewBody extends StatefulWidget {
   const NotificationsHistoryViewBody({
@@ -34,111 +37,39 @@ class NotificationsHistoryViewBody extends StatefulWidget {
 
 class _NotificationsHistoryViewBodyState
     extends State<NotificationsHistoryViewBody> {
-  late final NotificationsRepository _repository;
-
-  List<AppNotificationModel> _notifications = const [];
-  bool _isLoading = true;
-  bool _hasLoadedContentOnce = false;
-  Failure? _failure;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    _repository = getIt<NotificationsRepository>();
-    unawaited(_loadNotifications());
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (ModalRoute.isCurrentOf(context) == true) {
+          unawaited(context.read<NotificationsHistoryCubit>().syncIncoming());
+        }
+      },
+    );
   }
 
-  Future<void> _loadNotifications({bool showLoading = true}) async {
-    if (showLoading) {
-      setState(() {
-        _isLoading = true;
-        _failure = null;
-      });
-      widget.onFullScreenNetworkStateChanged?.call(false);
-    }
-
-    try {
-      final notifications = await _repository.fetchNotifications();
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        _notifications = notifications;
-        _isLoading = false;
-        _hasLoadedContentOnce = true;
-        _failure = null;
-      });
-      widget.onFullScreenNetworkStateChanged?.call(false);
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-
-      final failure = _mapFailure(error);
-
-      if (_hasLoadedContentOnce) {
-        setState(() {
-          _isLoading = false;
-        });
-        widget.onFullScreenNetworkStateChanged?.call(false);
-        _showRefreshError(failure);
-        return;
-      }
-
-      setState(() {
-        _isLoading = false;
-        _failure = failure;
-      });
-      widget.onFullScreenNetworkStateChanged?.call(failure.isNetwork);
-    }
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _handleNotificationTap(AppNotificationModel notification) async {
-    try {
-      if (!notification.isRead) {
-        await _repository.markAsRead(notification.id);
-        _markNotificationAsReadLocally(notification.id);
-      }
-    } catch (error) {
-      if (mounted) {
-        _showRefreshError(_mapFailure(error));
-      }
-    }
-
-    if (!mounted || !notification.isOrderStatusNotification) {
+    final cubit = context.read<NotificationsHistoryCubit>();
+    final generation = cubit.sessionGeneration;
+    await cubit.markAsRead(notification);
+    if (!mounted ||
+        !cubit.isCurrentSession(generation) ||
+        !notification.isOrderStatusNotification) {
       return;
     }
-
     await getIt<PushNotificationService>().openNotificationDestination(
       notification.data,
       resetStack: false,
     );
-  }
-
-  Failure _mapFailure(Object error) {
-    if (error is DatabaseException) {
-      return FailureMapper.fromDatabaseException(
-        error,
-        genericMessage: NotificationsStrings.loadError,
-      );
-    }
-
-    return const Failure(NotificationsStrings.loadError);
-  }
-
-  void _markNotificationAsReadLocally(String notificationId) {
-    final readAt = DateTime.now();
-    setState(() {
-      _notifications = _notifications
-          .map(
-            (notification) =>
-                notification.id != notificationId
-                    ? notification
-                    : notification.copyWith(readAt: readAt),
-          )
-          .toList(growable: false);
-    });
   }
 
   void _showRefreshError(Failure failure) {
@@ -153,54 +84,81 @@ class _NotificationsHistoryViewBodyState
       badgeText: AppStrings.retry,
       onBadgeTap: () {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        unawaited(_loadNotifications(showLoading: false));
+        unawaited(context.read<NotificationsHistoryCubit>().refresh());
       },
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const CustomLoadingIndicator();
-    }
-
-    final failure = _failure;
-    if (failure != null) {
-      return failure.isNetwork
-          ? NoInternetView(onRetry: () => unawaited(_loadNotifications()))
-          : StateMessage(
-            message: failure.message,
-            onRetry: () => unawaited(_loadNotifications()),
+    final cubit = context.read<NotificationsHistoryCubit>();
+    return BlocConsumer<NotificationsHistoryCubit, NotificationsHistoryState>(
+      listenWhen:
+          (previous, current) =>
+              previous.fullScreenNetworkError !=
+                  current.fullScreenNetworkError ||
+              (current.refreshFailure != null &&
+                  previous.refreshFailureId != current.refreshFailureId),
+      listener: (context, state) {
+        widget.onFullScreenNetworkStateChanged?.call(
+          state.fullScreenNetworkError,
+        );
+        final error = state.refreshFailure;
+        if (error != null) _showRefreshError(error);
+      },
+      builder: (context, state) {
+        if (state.loading) return const CustomLoadingIndicator();
+        final failure = state.failure;
+        if (failure != null) {
+          return failure.isNetwork
+              ? NoInternetView(onRetry: cubit.refresh)
+              : StateMessage(message: failure.message, onRetry: cubit.refresh);
+        }
+        final items = state.notifications;
+        if (items.isEmpty) {
+          return _RefreshableState(
+            onRefresh: cubit.refresh,
+            child: const StateMessage(
+              message: NotificationsStrings.noNotificationsYet,
+            ),
           );
-    }
-
-    if (_notifications.isEmpty) {
-      return _RefreshableState(
-        onRefresh: () => _loadNotifications(showLoading: false),
-        child: const StateMessage(
-          message: NotificationsStrings.noNotificationsYet,
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: () => _loadNotifications(showLoading: false),
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: AppResponsive.all(context, AppSpacing.screenEdge),
-        itemCount: _notifications.length,
-        separatorBuilder: (_, _) => const Gap(12),
-        itemBuilder: (context, index) {
-          final notification = _notifications[index];
-
-          return NotificationListItem(
-            notification: notification,
-            onTap: () => unawaited(_handleNotificationTap(notification)),
-            onOrderActionTap:
-                () => unawaited(_handleNotificationTap(notification)),
-          );
-        },
-      ),
+        }
+        final status = state.pagination;
+        final showFooter =
+            status.isLoadingMore || status.loadMoreFailure != null;
+        return RefreshIndicator(
+          onRefresh: cubit.refresh,
+          child: PaginationListener(
+            enabled: status.canLoadMore,
+            onLoadMore: cubit.loadMore,
+            builder:
+                (controller) => ListView.separated(
+                  controller: controller,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: AppResponsive.all(context, AppSpacing.screenEdge),
+                  itemCount: items.length + (showFooter ? 1 : 0),
+                  separatorBuilder: (_, _) => const Gap(12),
+                  itemBuilder: (context, index) {
+                    if (index == items.length) {
+                      return PaginationFooter(
+                        status: status,
+                        onRetry: cubit.retryLoadMore,
+                      );
+                    }
+                    final notification = items[index];
+                    return NotificationListItem(
+                      key: ValueKey(notification.id),
+                      notification: notification,
+                      onTap:
+                          () => unawaited(_handleNotificationTap(notification)),
+                      onOrderActionTap:
+                          () => unawaited(_handleNotificationTap(notification)),
+                    );
+                  },
+                ),
+          ),
+        );
+      },
     );
   }
 }

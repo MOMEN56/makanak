@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:makanak/core/services/service_locator.dart';
 import 'package:makanak/features/shop/presentation/manager/products_cubit/products_cubit.dart';
@@ -12,6 +12,7 @@ class ProductsView extends StatelessWidget {
     super.key,
     required this.shopModel,
     this.bottomContentPadding = 0,
+    this.isActive = true,
     this.onCartRequested,
     this.onFullScreenNetworkStateChanged,
     this.initialNavigationIndex = 0,
@@ -21,6 +22,7 @@ class ProductsView extends StatelessWidget {
 
   final ShopModel shopModel;
   final double bottomContentPadding;
+  final bool isActive;
   final VoidCallback? onCartRequested;
   final ValueChanged<bool>? onFullScreenNetworkStateChanged;
   final int initialNavigationIndex;
@@ -37,11 +39,13 @@ class ProductsView extends StatelessWidget {
     }
 
     return BlocProvider(
+      key: ValueKey(shopModel.id),
       create: (_) => getIt<ProductsCubit>()..fetchProducts(shopModel.id ?? ''),
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         body: KeyboardDismissOnTap(
           child: ProductsViewBody(
+            isActive: isActive,
             shopModel: shopModel,
             bottomContentPadding: bottomContentPadding,
             onCartRequested: onCartRequested,

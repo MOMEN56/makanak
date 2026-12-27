@@ -11,17 +11,33 @@ import 'package:makanak/features/notifications/presentation/widgets/notification
 import 'package:makanak/shared/widgets/confirming_card_widget.dart';
 import 'package:makanak/shared/widgets/custom_loading_indicator.dart';
 
-class LatestNotificationCard extends StatelessWidget {
+class LatestNotificationCard extends StatefulWidget {
   const LatestNotificationCard({super.key, required this.repository});
 
   final NotificationsRepository repository;
 
   @override
+  State<LatestNotificationCard> createState() => _LatestNotificationCardState();
+}
+
+class _LatestNotificationCardState extends State<LatestNotificationCard> {
+  late Stream<AppNotificationModel?> _stream =
+      widget.repository.watchLatestNotification();
+
+  @override
+  void didUpdateWidget(LatestNotificationCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      _stream = widget.repository.watchLatestNotification();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<List<AppNotificationModel>>(
-        stream: repository.watchNotifications(),
+      child: StreamBuilder<AppNotificationModel?>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting &&
               !snapshot.hasData) {
@@ -38,9 +54,7 @@ class LatestNotificationCard extends StatelessWidget {
             );
           }
 
-          final notifications = snapshot.data ?? const <AppNotificationModel>[];
-          final latestNotification =
-              notifications.isEmpty ? null : notifications.first;
+          final latestNotification = snapshot.data;
 
           return ConfirmingCard(
             child: Column(

@@ -1,7 +1,10 @@
-﻿import 'package:dartz/dartz.dart';
+import 'package:dartz/dartz.dart';
 import 'package:makanak/core/errors/database_exception.dart';
 import 'package:makanak/core/errors/failure_mapper.dart';
 import 'package:makanak/core/errors/failures.dart';
+import 'package:makanak/core/pagination/paginated_result.dart';
+import 'package:makanak/core/pagination/pagination_config.dart';
+
 import 'package:makanak/core/utils/app_strings.dart';
 import 'package:makanak/features/shop/data/data_sources/products_remote_data_source.dart';
 import 'package:makanak/features/shop/data/models/product_model.dart';
@@ -13,14 +16,17 @@ class ProductsRepoImpl implements ProductsRepo {
   final ProductsRemoteDataSource _remoteDataSource;
 
   @override
-  Future<Either<Failure, List<ProductModel>>> fetchProductsByShopId(
+  Future<Either<Failure, PaginatedResult<ProductModel>>> fetchProductsByShopId(
     String shopId, {
+    int offset = 0,
     String query = '',
     ProductPriceSort priceSort = ProductPriceSort.none,
   }) async {
     try {
       final productsData = await _remoteDataSource.fetchVisibleProductsByShopId(
         shopId,
+        offset: offset,
+        limit: PaginationConfig.productsPageSize + 1,
         query: query,
         priceAscending: switch (priceSort) {
           ProductPriceSort.none => null,
@@ -28,8 +34,13 @@ class ProductsRepoImpl implements ProductsRepo {
           ProductPriceSort.highToLow => false,
         },
       );
-      final products = productsData.map(ProductModel.fromJson).toList();
-      return right(products);
+      return right(
+        PaginatedResult.fromRows(
+          productsData,
+          pageSize: PaginationConfig.productsPageSize,
+          map: ProductModel.fromJson,
+        ),
+      );
     } on DatabaseException catch (error) {
       return left(
         FailureMapper.fromDatabaseException(

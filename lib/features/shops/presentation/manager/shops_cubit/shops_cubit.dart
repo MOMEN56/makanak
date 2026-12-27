@@ -1,7 +1,8 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:makanak/core/utils/bloc/safe_emit_mixin.dart';
 import 'package:makanak/core/utils/debouncer.dart';
-import 'package:makanak/features/shops/data/models/shop_model.dart';
+import 'package:makanak/core/pagination/pagination_status.dart';
+
 import 'package:makanak/features/shops/data/repos/shops_repo.dart';
 import 'package:makanak/features/shops/presentation/manager/shops_cubit/shops_state.dart';
 
@@ -13,77 +14,120 @@ class ShopsCubit extends Cubit<ShopsState> with SafeEmitMixin<ShopsState> {
     delay: const Duration(milliseconds: 400),
   );
   String _pendingQuery = '';
-  String _appliedQuery = '';
   int _requestId = 0;
   int _refreshFailureId = 0;
+  int _offset = 0;
+  bool _replacing = false;
 
-  String get appliedQuery => _appliedQuery;
+  ShopsSuccess? get _content =>
+      state is ShopsSuccess ? state as ShopsSuccess : null;
+  String get appliedQuery => _content?.query ?? '';
 
-  Future<void> fetchShops() async {
-    await _fetchShops(query: '');
+  Future<void> fetchShops() {
+    _pendingQuery = '';
+    return refresh();
   }
 
-  Future<void> retry() async {
-    _searchDebouncer.cancel();
-    await _fetchShops(query: _pendingQuery);
-  }
+  Future<void> retry() => refresh();
 
   void searchShops(String query) {
-    final nextQuery = _normalizeQuery(query);
-    if (nextQuery == _pendingQuery) return;
-
-    _pendingQuery = nextQuery;
-    _searchDebouncer.cancel();
-    _requestId++;
-    _searchDebouncer.run(() {
-      _fetchShops(query: nextQuery);
-    });
+    if (query.trim() == _pendingQuery) return;
+    _pendingQuery = query.trim();
+    _invalidatePages();
+    _searchDebouncer.run(refresh);
   }
 
-  Future<void> _fetchShops({required String query}) async {
-    final previousAppliedQuery = _appliedQuery;
-    _pendingQuery = query;
-    final currentRequestId = ++_requestId;
-    final currentState = state;
-    final previousShops =
-        currentState is ShopsSuccess ? currentState.shops : const <ShopModel>[];
-    final shouldPreserveContent = currentState is ShopsSuccess;
-
-    if (!shouldPreserveContent) {
-      safeEmit(const ShopsLoading());
+  void _invalidatePages() {
+    _requestId++;
+    _replacing = true;
+    final current = _content;
+    if (current != null && current.pagination.isLoadingMore) {
+      safeEmit(
+        current.copyWith(
+          pagination: current.pagination.copyWith(isLoadingMore: false),
+        ),
+      );
     }
+  }
 
-    final result = await _shopsRepo.fetchShops(query: query);
-    if (currentRequestId != _requestId) return;
-
+  Future<void> refresh() async {
+    if (isClosed) return;
+    _searchDebouncer.cancel();
+    _invalidatePages();
+    final request = _requestId;
+    final current = _content;
+    if (current == null) safeEmit(const ShopsLoading());
+    final result = await _shopsRepo.fetchShops(query: _pendingQuery);
+    if (isClosed || request != _requestId) return;
+    _replacing = false;
     result.fold(
       (failure) {
-        if (shouldPreserveContent) {
-          _pendingQuery = previousAppliedQuery;
-          safeEmit(
-            ShopsSuccess(
-              List.unmodifiable(previousShops),
-              query: previousAppliedQuery,
-              refreshFailure: failure,
-              refreshFailureId: ++_refreshFailureId,
-            ),
-          );
+        if (current == null) {
+          safeEmit(ShopsFailure(failure));
           return;
         }
-
-        safeEmit(ShopsFailure(failure));
+        _pendingQuery = current.query;
+        safeEmit(
+          current.copyWith(
+            refreshFailure: failure,
+            refreshFailureId: ++_refreshFailureId,
+          ),
+        );
       },
-      (shops) {
-        _appliedQuery = query;
-        _pendingQuery = query;
-        safeEmit(ShopsSuccess(shops, query: query));
+      (page) {
+        _offset = page.consumedCount;
+        safeEmit(
+          ShopsSuccess(
+            page.mergeInto(const [], (item) => item.id),
+            query: _pendingQuery,
+            pagination: PaginationStatus(hasMore: page.hasMore),
+          ),
+        );
       },
     );
   }
 
-  String _normalizeQuery(String query) {
-    final trimmedQuery = query.trim();
-    return trimmedQuery;
+  Future<void> loadMore() => _loadMore(retry: false);
+  Future<void> retryLoadMore() => _loadMore(retry: true);
+
+  Future<void> _loadMore({required bool retry}) async {
+    final current = _content;
+    if (isClosed || current == null || _replacing) return;
+    final status = current.pagination;
+    if (!status.hasMore ||
+        status.isLoadingMore ||
+        retry != (status.loadMoreFailure != null)) {
+      return;
+    }
+    final request = _requestId;
+    safeEmit(
+      current.copyWith(
+        pagination: status.copyWith(isLoadingMore: true, clearFailure: true),
+      ),
+    );
+    final result = await _shopsRepo.fetchShops(
+      query: current.query,
+      offset: _offset,
+    );
+    if (isClosed || request != _requestId) return;
+    result.fold(
+      (failure) {
+        safeEmit(
+          current.copyWith(
+            pagination: status.copyWith(loadMoreFailure: failure),
+          ),
+        );
+      },
+      (page) {
+        _offset += page.consumedCount;
+        safeEmit(
+          current.copyWith(
+            shops: page.mergeInto(current.shops, (item) => item.id),
+            pagination: PaginationStatus(hasMore: page.hasMore),
+          ),
+        );
+      },
+    );
   }
 
   @override

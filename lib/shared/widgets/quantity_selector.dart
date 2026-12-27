@@ -6,6 +6,7 @@ class QuantitySelector extends StatefulWidget {
   const QuantitySelector({
     super.key,
     this.initialQuantity = 1,
+    this.value,
     this.minQuantity = 1,
     this.onChanged,
     this.color,
@@ -16,6 +17,7 @@ class QuantitySelector extends StatefulWidget {
   });
 
   final int initialQuantity;
+  final int? value;
   final int minQuantity;
   final ValueChanged<int>? onChanged;
   final Color? color;
@@ -29,12 +31,13 @@ class QuantitySelector extends StatefulWidget {
 }
 
 class _QuantitySelectorState extends State<QuantitySelector> {
-  late int quantity;
+  late int _quantity;
+  int get quantity => widget.value ?? _quantity;
 
   @override
   void initState() {
     super.initState();
-    quantity = _clampedQuantity(widget.initialQuantity);
+    _quantity = _clampedQuantity(widget.initialQuantity);
   }
 
   @override
@@ -42,7 +45,7 @@ class _QuantitySelectorState extends State<QuantitySelector> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialQuantity != oldWidget.initialQuantity ||
         widget.minQuantity != oldWidget.minQuantity) {
-      quantity = _clampedQuantity(widget.initialQuantity);
+      _quantity = _clampedQuantity(widget.initialQuantity);
     }
   }
 
@@ -52,8 +55,10 @@ class _QuantitySelectorState extends State<QuantitySelector> {
 
   void _updateQuantity(int value) {
     final updatedQuantity = _clampedQuantity(value);
-    setState(() => quantity = updatedQuantity);
-    widget.onChanged?.call(quantity);
+    if (widget.value == null) {
+      setState(() => _quantity = updatedQuantity);
+    }
+    widget.onChanged?.call(updatedQuantity);
   }
 
   void _increment() {

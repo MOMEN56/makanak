@@ -30,6 +30,7 @@ import 'package:makanak/features/cart/domain/repos/cart_repository.dart';
 import 'package:makanak/features/cart/presentation/manager/cart_cubit/cart_cubit.dart';
 import 'package:makanak/features/cart/presentation/manager/cart_cubit/cart_cubit_registry.dart';
 import 'package:makanak/features/cart/presentation/manager/checkout_cubit/checkout_cubit.dart';
+import 'package:makanak/features/notifications/presentation/manager/notifications_history_cubit/notifications_history_cubit.dart';
 import 'package:makanak/features/notifications/data/data_sources/push_token_remote_data_source.dart';
 import 'package:makanak/features/notifications/data/repos/notifications_repository.dart';
 import 'package:makanak/features/notifications/data/repos/notifications_repository_impl.dart';
@@ -160,7 +161,10 @@ void _registerOrdersFeature() {
   );
 
   getIt.registerFactory<OrderHistoryCubit>(
-    () => OrderHistoryCubit(getIt<OrderHistoryRepository>()),
+    () => OrderHistoryCubit(
+      getIt<OrderHistoryRepository>(),
+      getIt<SupabaseAuthService>(),
+    ),
   );
 
   getIt.registerFactory<OrderDetailsCubit>(
@@ -169,6 +173,9 @@ void _registerOrdersFeature() {
 }
 
 void _registerNotificationsFeature() {
+  getIt.registerFactory<NotificationsHistoryCubit>(
+    () => NotificationsHistoryCubit(getIt<NotificationsRepository>()),
+  );
   getIt.registerLazySingleton<PushTokenRemoteDataSource>(
     () => PushTokenRemoteDataSource(getIt<SupabaseClient>()),
   );

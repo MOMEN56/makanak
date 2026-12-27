@@ -1,5 +1,6 @@
-﻿import 'package:equatable/equatable.dart';
+import 'package:equatable/equatable.dart';
 import 'package:makanak/core/errors/failures.dart';
+import 'package:makanak/core/pagination/pagination_status.dart';
 import 'package:makanak/features/order_history/data/models/order_model.dart';
 
 sealed class OrderHistoryState extends Equatable {
@@ -20,16 +21,33 @@ class OrderHistoryLoading extends OrderHistoryState {
 class OrderHistorySuccess extends OrderHistoryState {
   const OrderHistorySuccess(
     this.orders, {
+    required this.pagination,
     this.refreshFailure,
     this.refreshFailureId = 0,
   });
 
   final List<OrderModel> orders;
+  final PaginationStatus pagination;
+  OrderHistorySuccess copyWith({
+    PaginationStatus? pagination,
+    Failure? refreshFailure,
+    int? refreshFailureId,
+  }) => OrderHistorySuccess(
+    orders,
+    pagination: pagination ?? this.pagination,
+    refreshFailure: refreshFailure,
+    refreshFailureId: refreshFailureId ?? this.refreshFailureId,
+  );
   final Failure? refreshFailure;
   final int refreshFailureId;
 
   @override
-  List<Object?> get props => [orders, refreshFailure, refreshFailureId];
+  List<Object?> get props => [
+    orders,
+    pagination,
+    refreshFailure,
+    refreshFailureId,
+  ];
 }
 
 class OrderHistoryFailure extends OrderHistoryState {
