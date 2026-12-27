@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 import 'package:makanak/features/shop/data/models/product_model.dart';
+import 'package:makanak/features/shop/presentation/manager/products_cubit/products_cubit.dart';
 import 'package:makanak/features/shops/data/models/shop_model.dart';
 
 class ShopRouteData extends Equatable {
@@ -180,6 +181,7 @@ class ProductDetailsRouteArguments extends Equatable {
     required this.primaryColor,
     this.shop,
     this.initialQuantity = 1,
+    this.productsCubit,
     this.returnToCartTab = false,
   });
 
@@ -188,6 +190,7 @@ class ProductDetailsRouteArguments extends Equatable {
     required Color primaryColor,
     ShopModel? shopModel,
     int initialQuantity = 1,
+    ProductsCubit? productsCubit,
     bool returnToCartTab = false,
   }) {
     return ProductDetailsRouteArguments(
@@ -195,6 +198,7 @@ class ProductDetailsRouteArguments extends Equatable {
       primaryColor: primaryColor,
       shop: shopModel == null ? null : ShopRouteData.fromModel(shopModel),
       initialQuantity: initialQuantity < 1 ? 1 : initialQuantity,
+      productsCubit: productsCubit,
       returnToCartTab: returnToCartTab,
     );
   }
@@ -203,6 +207,7 @@ class ProductDetailsRouteArguments extends Equatable {
   final Color primaryColor;
   final ShopRouteData? shop;
   final int initialQuantity;
+  final ProductsCubit? productsCubit;
   final bool returnToCartTab;
 
   bool get isValid =>
@@ -216,6 +221,7 @@ class ProductDetailsRouteArguments extends Equatable {
     primaryColor,
     shop,
     initialQuantity,
+    productsCubit,
     returnToCartTab,
   ];
 }

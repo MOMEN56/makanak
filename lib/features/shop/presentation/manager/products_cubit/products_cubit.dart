@@ -202,7 +202,8 @@ class ProductsCubit extends Cubit<ProductsState>
   void selectProduct(ProductModel product, int quantity) {
     final current = _content;
     final id = product.id;
-    if (current == null ||
+    if (isClosed ||
+        current == null ||
         current.isAddingSelectedProducts ||
         product.shopId != _shopId ||
         id == null ||
@@ -219,25 +220,42 @@ class ProductsCubit extends Cubit<ProductsState>
     safeEmit(current.copyWith(selectedProducts: Map.unmodifiable(selected)));
   }
 
+  int quantityForDetails(ProductModel product) {
+    if (product.shopId != _shopId) return 1;
+    return _content?.selectedProducts[product.id]?.quantity ?? 1;
+  }
+
   Future<void> addSelectedProducts(
-    Future<bool> Function(ProductModel, int) add,
-  ) async {
+    Future<bool> Function(ProductModel, int) add, {
+    ProductModel? onlyProduct,
+  }) async {
     final current = _content;
     if (isClosed ||
         current == null ||
         current.isAddingSelectedProducts ||
-        current.selectedProducts.isEmpty) {
+        (onlyProduct != null && onlyProduct.shopId != _shopId)) {
       return;
     }
+
+    // Details can submit the default one without creating a pending selection.
+    final selections =
+        onlyProduct == null
+            ? current.selectedProducts.values
+            : [
+              (product: onlyProduct, quantity: quantityForDetails(onlyProduct)),
+            ];
+    if (selections.isEmpty) return;
+
     final shop = _shopGeneration;
     safeEmit(current.copyWith(isAddingSelectedProducts: true));
     try {
-      for (final entry in current.selectedProducts.entries) {
-        final added = await add(entry.value.product, entry.value.quantity);
+      for (final selection in selections) {
+        final added = await add(selection.product, selection.quantity);
         if (isClosed || shop != _shopGeneration || !added) break;
         // A later failure must leave only unprocessed selections for retry.
         final latest = _content!;
-        final remaining = Map.of(latest.selectedProducts)..remove(entry.key);
+        final remaining = Map.of(latest.selectedProducts)
+          ..remove(selection.product.id);
         safeEmit(
           latest.copyWith(selectedProducts: Map.unmodifiable(remaining)),
         );

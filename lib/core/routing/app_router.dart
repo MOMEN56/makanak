@@ -147,18 +147,23 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
                 ? arguments.shop!.shopId
                 : arguments.product.shopId;
 
+        final products = arguments.productsCubit;
+        final details = ProductDetailsView(
+          product: arguments.product.toModel(),
+          primaryColor: arguments.primaryColor,
+          shopModel: arguments.shop?.toModel(),
+          initialQuantity: arguments.initialQuantity,
+          returnToCartTab: arguments.returnToCartTab,
+        );
         return _fadeRoute(
           settings: settings,
           builder:
               (_) => _CartCubitProvider(
                 shopId: shopId,
-                child: ProductDetailsView(
-                  product: arguments.product.toModel(),
-                  primaryColor: arguments.primaryColor,
-                  shopModel: arguments.shop?.toModel(),
-                  initialQuantity: arguments.initialQuantity,
-                  returnToCartTab: arguments.returnToCartTab,
-                ),
+                child:
+                    products == null
+                        ? details
+                        : BlocProvider.value(value: products, child: details),
               ),
         );
       }
