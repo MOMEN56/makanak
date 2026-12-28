@@ -1,6 +1,7 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:gap/gap.dart';
 import 'package:makanak/core/routing/app_route_arguments.dart';
 import 'package:makanak/core/utils/app_colors.dart';
@@ -10,6 +11,7 @@ import 'package:makanak/core/utils/app_text_styles.dart';
 import 'package:makanak/features/shop/data/models/product_model.dart';
 import 'package:makanak/features/shop/domain/entities/product_availability_extension.dart';
 import 'package:makanak/features/shop/presentation/actions/add_product_to_cart_action.dart';
+import 'package:makanak/features/shop/presentation/manager/products_cubit/products_cubit.dart';
 import 'package:makanak/features/shop/presentation/views/widgets/product_details_image.dart';
 import 'package:makanak/features/shop/presentation/views/widgets/shop_closed_notice_banner.dart';
 import 'package:makanak/features/shop/presentation/views/widgets/show_product_added_snack_bar.dart';
@@ -38,79 +40,96 @@ class ProductDetailsViewBody extends StatefulWidget {
 }
 
 class _ProductDetailsViewBodyState extends State<ProductDetailsViewBody> {
-  late int _quantity;
-  bool _isDisposed = false;
+  late int _standaloneQuantity =
+      widget.initialQuantity < 1 ? 1 : widget.initialQuantity;
   bool _isAddingToCart = false;
   bool _closedByLatestValidation = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _quantity = widget.initialQuantity < 1 ? 1 : widget.initialQuantity;
-  }
 
   bool get _isShopClosed =>
       widget.shopModel?.isOpen == false || _closedByLatestValidation;
 
   Future<void> _onAddButtonTap() async {
     if (!mounted ||
-        _isDisposed ||
         _isAddingToCart ||
         widget.product.isUnavailableForPurchase ||
         _isShopClosed) {
       return;
     }
 
-    final quantity = _quantity < 1 ? 1 : _quantity;
+    final products = context.read<ProductsCubit?>();
     setState(() => _isAddingToCart = true);
-
     try {
-      final result = await AddProductToCartAction.run(
-        context: context,
-        product: widget.product,
-        primaryColor: widget.primaryColor,
-        shopModel: widget.shopModel,
-        quantity: quantity,
-      );
-      if (!mounted || _isDisposed) {
-        return;
+      if (products == null) {
+        final added = await _addProduct(widget.product, _standaloneQuantity);
+        if (mounted && added) _standaloneQuantity = 1;
+      } else {
+        await products.addSelectedProducts(
+          _addProduct,
+          onlyProduct: widget.product,
+        );
       }
+    } finally {
+      if (mounted) setState(() => _isAddingToCart = false);
+    }
+  }
 
-      if (result.wasBlockedByClosedShop) {
-        setState(() => _closedByLatestValidation = true);
-        return;
-      }
+  Future<bool> _addProduct(ProductModel product, int quantity) async {
+    final result = await AddProductToCartAction.run(
+      context: context,
+      product: product,
+      primaryColor: widget.primaryColor,
+      shopModel: widget.shopModel,
+      quantity: quantity,
+    );
+    final addedProduct = result.wasAdded ? result.product : null;
+    // The catalog still needs the result if the route was popped during saving.
+    if (!mounted) return addedProduct != null;
 
-      if (!result.wasAdded || result.product == null) {
-        return;
-      }
+    if (result.wasBlockedByClosedShop) {
+      setState(() => _closedByLatestValidation = true);
+    }
 
+    if (addedProduct != null && ModalRoute.isCurrentOf(context) != false) {
       showProductAddedSnackBar(
         context: context,
-        product: result.product!,
+        product: addedProduct,
         shopColor: widget.primaryColor,
         shopModel: widget.shopModel,
         quantity: quantity,
         onCartTap: widget.returnToCartTab ? _openCartTab : null,
       );
-    } finally {
-      if (!mounted || _isDisposed) {
-        _isAddingToCart = false;
-      } else {
-        setState(() => _isAddingToCart = false);
-      }
     }
+    return addedProduct != null;
   }
 
   void _openCartTab() {
-    if (!mounted || _isDisposed) return;
+    if (!mounted) return;
     Navigator.of(context).pop(ProductDetailsRouteResult.openCart);
   }
 
-  @override
-  void dispose() {
-    _isDisposed = true;
-    super.dispose();
+  Widget _buildQuantitySelector(
+    BuildContext context,
+    StateSetter updateSelector,
+  ) {
+    final quantity = context.select<ProductsCubit?, int?>(
+      (products) => products?.quantityForDetails(widget.product),
+    );
+    return IgnorePointer(
+      ignoring: _isAddingToCart,
+      child: QuantitySelector(
+        value: quantity ?? _standaloneQuantity,
+        color: widget.primaryColor,
+        onChanged: (value) {
+          if (_isAddingToCart) return;
+          final products = context.read<ProductsCubit?>();
+          if (products == null) {
+            updateSelector(() => _standaloneQuantity = value);
+          } else {
+            products.selectProduct(widget.product, value);
+          }
+        },
+      ),
+    );
   }
 
   @override
@@ -166,14 +185,7 @@ class _ProductDetailsViewBodyState extends State<ProductDetailsViewBody> {
                   ),
                   const Gap(8),
                   if (canPurchase)
-                    QuantitySelector(
-                      initialQuantity:
-                          widget.initialQuantity < 1
-                              ? 1
-                              : widget.initialQuantity,
-                      color: widget.primaryColor,
-                      onChanged: (quantity) => _quantity = quantity,
-                    )
+                    StatefulBuilder(builder: _buildQuantitySelector)
                   else
                     Flexible(
                       child: Align(

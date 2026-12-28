@@ -29,6 +29,36 @@ class _Shops extends Fake implements ShopsRemoteDataSource {
 
 void main() {
   testWidgets(
+    'clearing a debounced Arabic search ignores a late matching shop page',
+    (tester) async {
+      final remote = _Shops();
+      final cubit = ShopsCubit(ShopsRepoImpl(remote));
+      addTearDown(cubit.close);
+      await cubit.fetchShops();
+      final latePage = remote.wait = Completer<void>();
+      cubit.searchShops('اس');
+      cubit.searchShops('اسكندرية');
+      await tester.pump(const Duration(milliseconds: 399));
+      expect(remote.calls, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(remote.calls.last, ('اسكندرية', 0, 31));
+      cubit.searchShops('');
+      await tester.pump(const Duration(milliseconds: 400));
+      await cubit.loadMore();
+      latePage.complete();
+      await tester.pump();
+      expect(cubit.appliedQuery, isEmpty);
+      expect((cubit.state as ShopsSuccess).shops, hasLength(60));
+      expect(remote.calls, [
+        ('', 0, 31),
+        ('اسكندرية', 0, 31),
+        ('', 0, 31),
+        ('', 30, 31),
+      ]);
+    },
+  );
+
+  testWidgets(
     'shops preserve content on failure, debounce and discard stale pages',
     (tester) async {
       final remote = _Shops();

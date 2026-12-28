@@ -110,6 +110,7 @@ class ProductsList extends StatelessWidget {
                                     primaryColor: primaryColor,
                                     shopModel: shopModel,
                                     initialQuantity: quantity,
+                                    productsCubit: cubit,
                                     returnToCartTab: onCartRequested != null,
                                   ),
                             );

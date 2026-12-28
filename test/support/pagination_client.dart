@@ -29,6 +29,7 @@ class PaginationClient extends Fake implements SupabaseClient {
   @override
   final TestAuth auth = TestAuth();
   final requests = <Uri>[];
+  final rpcBodies = <Map<String, dynamic>>[];
   FutureOr<List<Map<String, dynamic>>> Function(Uri) respond = (_) => [];
 
   Future<void> start() async {
@@ -36,7 +37,10 @@ class PaginationClient extends Fake implements SupabaseClient {
     _client = SupabaseClient('http://127.0.0.1:${_server.port}', 'test');
     _server.listen((request) async {
       requests.add(request.uri);
-      await request.drain<void>();
+      final body = await utf8.decoder.bind(request).join();
+      if (request.method == 'POST') {
+        rpcBodies.add(jsonDecode(body) as Map<String, dynamic>);
+      }
       final rows = await respond(request.uri);
       request.response.headers.contentType = ContentType.json;
       request.response.write(jsonEncode(rows));
@@ -46,6 +50,14 @@ class PaginationClient extends Fake implements SupabaseClient {
 
   @override
   SupabaseQueryBuilder from(String table) => _client.from(table);
+
+  @override
+  PostgrestFilterBuilder<T> rpc<T>(
+    String fn, {
+    Map<String, dynamic>? params,
+    get = false,
+  }) => _client.rpc<T>(fn, params: params, get: get);
+
   @override
   Future<void> dispose() async {
     await auth.events.close();

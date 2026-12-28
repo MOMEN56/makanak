@@ -64,6 +64,16 @@ Global_Engineering_Rules.md
 lib/core/utils/app_keys.dart
 lib/core/utils/assets.dart
 supabase/
+!/supabase/
+/supabase/**
+!/supabase/migrations/
+!/supabase/migrations/20261228115930_makanak_arabic_name_search_v1.sql
+!/supabase/tests/
+!/supabase/tests/makanak_arabic_name_search_v1.sql
+!/supabase/rollback/
+!/supabase/rollback/makanak_arabic_name_search_v1.sql
+!/supabase/optional/
+!/supabase/optional/makanak_arabic_name_search_trgm.sql
 supabase/.env
 supabase/functions/.env
 supabase/functions/.env.*

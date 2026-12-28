@@ -6,13 +6,6 @@ class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
   static const String _productSelectColumns =
       'id, shop_id, name, description, image_url, price, in_stock, stock_quantity, is_visible';
 
-  String _escapeWildcards(String value) {
-    return value
-        .replaceAll('\\', '\\\\')
-        .replaceAll('%', r'\%')
-        .replaceAll('_', r'\_');
-  }
-
   Future<List<Map<String, dynamic>>> fetchVisibleProductsByShopId(
     String shopId, {
     String query = '',
@@ -20,17 +13,20 @@ class ProductsRemoteDataSource extends SupabaseRemoteDataSource {
     required int offset,
     required int limit,
   }) async {
-    final normalizedQuery = query.trim();
-    var request = client
-        .from('products')
-        .select(_productSelectColumns)
-        .eq('shop_id', shopId)
-        .eq('is_visible', true);
-
-    if (normalizedQuery.isNotEmpty) {
-      final escapedQuery = _escapeWildcards(normalizedQuery);
-      request = request.ilike('name', '%$escapedQuery%');
-    }
+    final term = query.trim();
+    final request =
+        term.isEmpty
+            ? client
+                .from('products')
+                .select(_productSelectColumns)
+                .eq('shop_id', shopId)
+                .eq('is_visible', true)
+            : client
+                .rpc(
+                  'makanak_search_products_v1',
+                  params: {'p_shop_id': shopId, 'p_query': term},
+                )
+                .select(_productSelectColumns);
 
     final orderedRequest =
         priceAscending == null

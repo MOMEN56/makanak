@@ -25,6 +25,7 @@ void showProductAddedSnackBar({
     badgeText: AppStrings.cart,
     backgroundColor: shopColor,
     onBadgeTap: () {
+      if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       if (onCartTap != null) {
         onCartTap();
