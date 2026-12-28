@@ -150,6 +150,34 @@ void main() {
       expect(content().selectedProducts, isEmpty);
     },
   );
+  testWidgets(
+    'Arabic search debounces, ignores late matches and resets offsets on clear',
+    (tester) async {
+      await cubit.fetchProducts('a');
+      cubit.searchProducts('a', 'ا');
+      cubit.searchProducts('a', 'ار');
+      await tester.pump(const Duration(milliseconds: 399));
+      expect(remote.calls, hasLength(1));
+      final latePage = remote.wait = Completer<void>();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(remote.calls.last, ('a', 'ار', null, 0, 31));
+      cubit.searchProducts('a', 'ارز');
+      await tester.pump(const Duration(milliseconds: 400));
+      await cubit.loadMore();
+      latePage.complete();
+      await tester.pump();
+      expect(content().query, 'ارز');
+      expect(content().products, hasLength(60));
+      expect(remote.calls.last, ('a', 'ارز', null, 30, 31));
+      await cubit.changePriceSort('a', ProductPriceSort.highToLow);
+      expect(remote.calls.last, ('a', 'ارز', false, 0, 31));
+      cubit.searchProducts('a', '  ');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(content().hasActiveSearch, isFalse);
+      expect(remote.calls.last, ('a', '', false, 0, 31));
+    },
+  );
+
   test(
     'successful additions are never submitted twice on partial failure',
     () async {

@@ -8,16 +8,17 @@ class ShopsRemoteDataSource extends SupabaseRemoteDataSource {
     required int offset,
     required int limit,
   }) async {
-    final normalizedQuery = query.trim();
-    var request = client
-        .from('shops')
-        .select("*")
-        .eq('is_visible', true)
-        .eq('is_active', true);
-
-    if (normalizedQuery.isNotEmpty) {
-      request = request.ilike('name', '%$normalizedQuery%');
-    }
+    final term = query.trim();
+    final request =
+        term.isEmpty
+            ? client
+                .from('shops')
+                .select()
+                .eq('is_visible', true)
+                .eq('is_active', true)
+            : client
+                .rpc('makanak_search_shops_v1', params: {'p_query': term})
+                .select();
 
     final data = await guardedRequest(
       () => request

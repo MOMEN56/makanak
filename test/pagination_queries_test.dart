@@ -4,6 +4,7 @@ import 'package:makanak/features/order_history/data/data_sources/orders_remote_d
 import 'package:makanak/features/shop/data/data_sources/products_remote_data_source.dart';
 import 'package:makanak/features/shop/data/repos/products_repo_impl.dart';
 import 'package:makanak/features/shops/data/data_sources/shops_remote_data_source.dart';
+import 'package:makanak/features/shops/data/repos/shops_repo_impl.dart';
 import 'support/pagination_client.dart';
 import 'support/pagination_fixtures.dart';
 
@@ -15,17 +16,18 @@ void main() {
     addTearDown(client.dispose);
   });
   test(
-    'catalog SDK queries preserve filters, name order and price directions',
+    'empty searches use direct table queries and preserve filters and sorting',
     () async {
       final remote = ProductsRemoteDataSource(client);
       await remote.fetchVisibleProductsByShopId(
         'shop',
-        query: '10%_x',
+        query: '   ',
         offset: 30,
         limit: 31,
       );
       final params = client.requests.single.queryParameters;
-      expect(params['name'], r'ilike.%10\%\_x%');
+      expect(client.requests.single.path, '/rest/v1/products');
+      expect(params['name'], isNull);
       expect(params['shop_id'], 'eq.shop');
       expect(params['is_visible'], 'eq.true');
       expect(params['offset'], '30');
@@ -48,14 +50,118 @@ void main() {
       }
       await ShopsRemoteDataSource(
         client,
-      ).fetchVisibleActiveShops(query: 'abc', offset: 60, limit: 31);
+      ).fetchVisibleActiveShops(offset: 60, limit: 31);
       final shops = client.requests.last.queryParameters;
       expect(shops['order'], params['order']);
       expect(shops['is_active'], 'eq.true');
       expect(shops['is_visible'], 'eq.true');
-      expect(shops['name'], 'ilike.%abc%');
+      expect(client.requests.last.path, '/rest/v1/shops');
+      expect(shops['name'], isNull);
+      expect(client.rpcBodies, isEmpty);
       expect(shops['offset'], '60');
       expect(shops['limit'], '31');
+    },
+  );
+
+  test(
+    'RPCs send literal terms, original columns and stable ordering in one request',
+    () async {
+      const term = r'أَرْز  10%_x\';
+      final products = ProductsRemoteDataSource(client);
+      for (final ascending in [null, true, false]) {
+        await products.fetchVisibleProductsByShopId(
+          'shop',
+          query: '  $term  ',
+          priceAscending: ascending,
+          offset: 30,
+          limit: 31,
+        );
+        final request = client.requests.last;
+        expect(request.path, '/rest/v1/rpc/makanak_search_products_v1');
+        expect(client.rpcBodies.last, {'p_shop_id': 'shop', 'p_query': term});
+        final order = switch (ascending) {
+          true => 'price.asc',
+          false => 'price.desc',
+          null => 'name.desc',
+        };
+        expect(request.queryParameters, {
+          'select':
+              'id,shop_id,name,description,image_url,price,in_stock,stock_quantity,is_visible',
+          'order': '$order.nullslast,id.asc.nullslast',
+          'offset': '30',
+          'limit': '31',
+        });
+      }
+      await ShopsRemoteDataSource(
+        client,
+      ).fetchVisibleActiveShops(query: ' $term ', offset: 60, limit: 31);
+      expect(client.requests.last.path, '/rest/v1/rpc/makanak_search_shops_v1');
+      expect(client.rpcBodies.last, {'p_query': term});
+      expect(client.requests.last.queryParameters, {
+        'select': '*',
+        'order': 'name.desc.nullslast,id.asc.nullslast',
+        'offset': '60',
+        'limit': '31',
+      });
+      expect(client.requests, hasLength(4));
+      expect(client.rpcBodies, hasLength(4));
+    },
+  );
+
+  test(
+    'Arabic search keeps original names and requests one extra row per page',
+    () async {
+      final products = ProductsRepoImpl(ProductsRemoteDataSource(client));
+      final shops = ShopsRepoImpl(ShopsRemoteDataSource(client));
+      client.respond = (uri) {
+        final params = uri.queryParameters;
+        return List.generate(
+              61,
+              (i) => {
+                'id': recordId(i),
+                'name': 'أَرْز $i',
+                'shop_id': 'shop',
+                'category': 'Food',
+                'price': i,
+              },
+            )
+            .skip(int.parse(params['offset']!))
+            .take(int.parse(params['limit']!))
+            .toList();
+      };
+      for (final offset in [0, 30, 60]) {
+        final productPage = (await products.fetchProductsByShopId(
+          'shop',
+          query: 'ارز',
+          offset: offset,
+        )).fold((failure) => fail(failure.message), (page) => page);
+        final shopPage = (await shops.fetchShops(
+          query: 'ارز',
+          offset: offset,
+        )).fold((failure) => fail(failure.message), (page) => page);
+        for (final page in [productPage, shopPage]) {
+          expect(page.consumedCount, offset == 60 ? 1 : 30);
+          expect(page.hasMore, offset < 60);
+        }
+        expect(productPage.items.first.name, 'أَرْز $offset');
+        expect(shopPage.items.first.name, 'أَرْز $offset');
+      }
+      expect(client.requests.map((uri) => uri.queryParameters['offset']), [
+        '0',
+        '0',
+        '30',
+        '30',
+        '60',
+        '60',
+      ]);
+      expect(
+        client.requests.every((uri) => uri.queryParameters['limit'] == '31'),
+        isTrue,
+      );
+      expect(
+        client.rpcBodies.map((body) => body['p_query']),
+        List.filled(6, 'ارز'),
+      );
     },
   );
 
